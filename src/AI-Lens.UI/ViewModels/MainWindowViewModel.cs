@@ -9,10 +9,13 @@ using AILens.Core.Abstractions;
 using AILens.Core.Capture;
 using AILens.Core.Hotkeys;
 using AILens.UI.Services;
+using AILens.UI.Views;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace AILens.UI.ViewModels;
 
@@ -20,15 +23,19 @@ namespace AILens.UI.ViewModels;
 /// Top-level orchestrator. Subscribes to <see cref="HotkeyScreenCaptureService"/>
 /// events, asks the <see cref="IOverlayPresenter"/> to show the overlay,
 /// then — when the user finishes a selection — crops the screenshot and
-/// hands it to <see cref="IVisionService"/>. The AI's response is pushed back
-/// into the active <see cref="OverlayViewModel"/> so the result panel renders.
+/// hands it to <see cref="IVisionService"/>. Reacts to live
+/// <see cref="HotkeyOptions"/> changes via <see cref="IOptionsMonitor{T}"/>
+/// so the settings window can rebind the hotkey at runtime.
 /// </summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
     private readonly HotkeyScreenCaptureService _coordinator;
     private readonly IOverlayPresenter _presenter;
     private readonly IVisionService _visionService;
+    private readonly IServiceProvider _services;
+    private readonly IOptionsMonitor<HotkeyOptions> _hotkeyMonitor;
     private readonly ILogger<MainWindowViewModel> _logger;
+    private readonly IDisposable? _hotkeyChangeSubscription;
 
     private CancellationTokenSource? _activeAnalysis;
     private bool _disposed;
@@ -43,15 +50,25 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         HotkeyScreenCaptureService coordinator,
         IOverlayPresenter presenter,
         IVisionService visionService,
+        IServiceProvider services,
+        IOptionsMonitor<HotkeyOptions> hotkeyMonitor,
         ILogger<MainWindowViewModel>? logger = null)
     {
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
         _presenter = presenter ?? throw new ArgumentNullException(nameof(presenter));
         _visionService = visionService ?? throw new ArgumentNullException(nameof(visionService));
+        _services = services ?? throw new ArgumentNullException(nameof(services));
+        _hotkeyMonitor = hotkeyMonitor ?? throw new ArgumentNullException(nameof(hotkeyMonitor));
         _logger = logger ?? NullLogger<MainWindowViewModel>.Instance;
 
         _coordinator.ScreenCaptured += OnScreenCaptured;
         _coordinator.CaptureFailed += OnCaptureFailed;
+
+        // React to settings-window saves: rebind the global hotkey live.
+        _hotkeyChangeSubscription = _hotkeyMonitor.OnChange(OnHotkeyOptionsChanged);
+
+        // Initial display value.
+        HotkeyDisplay = _hotkeyMonitor.CurrentValue.ToDisplayString();
     }
 
     // ---- Hotkey lifecycle commands ------------------------------------
@@ -61,7 +78,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     {
         try
         {
-            _coordinator.Start();
+            var initial = _hotkeyMonitor.CurrentValue.ToDefinition();
+            _coordinator.Start(initial);
+            HotkeyDisplay = _hotkeyMonitor.CurrentValue.ToDisplayString();
             IsListening = true;
             LastError = null;
             StatusText = $"{HotkeyDisplay} dinleniyor.";
@@ -93,27 +112,67 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>Manual capture trigger — used by the tray menu / left-click.</summary>
     [RelayCommand]
-    public void ChangeHotkey(HotkeyDefinition hotkey)
+    public void TriggerCaptureNow() => _coordinator.TriggerCapture();
+
+    /// <summary>Opens the settings window (resolved fresh per call so each open is clean).</summary>
+    [RelayCommand]
+    public void ShowSettings()
     {
         try
         {
-            _coordinator.ChangeHotkey(hotkey);
-            HotkeyDisplay = $"{hotkey.Modifiers}+{hotkey.Key}".Replace(", ", "+");
-            StatusText = $"{HotkeyDisplay} dinleniyor.";
-            LastError = null;
+            // Marshal to UI thread — tray menu invocations can come on the
+            // tray's own thread depending on how Hardcodet dispatches.
+            var dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
+            dispatcher.Invoke(() =>
+            {
+                using var scope = _services.CreateScope();
+                var settings = scope.ServiceProvider.GetRequiredService<SettingsWindow>();
+                settings.ShowDialog();
+            });
         }
         catch (Exception ex)
         {
+            _logger.LogError(ex, "ShowSettings failed.");
             LastError = ex.Message;
-            StatusText = "Hotkey değiştirilemedi.";
-            _logger.LogError(ex, "ChangeHotkey failed.");
         }
     }
 
-    /// <summary>Manual capture trigger — useful for tray-menu "capture now".</summary>
-    [RelayCommand]
-    public void TriggerCaptureNow() => _coordinator.TriggerCapture();
+    private void OnHotkeyOptionsChanged(HotkeyOptions newValue, string? _)
+    {
+        // IOptionsMonitor.OnChange can fire on a thread-pool thread; marshal
+        // to the UI dispatcher because hotkey re-registration must happen on
+        // the same thread that owns the message pump.
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher is null) return;
+
+        dispatcher.Invoke(() =>
+        {
+            try
+            {
+                var def = newValue.ToDefinition();
+                if (_coordinator.CurrentHotkey is { } current
+                    && current.Modifiers == def.Modifiers
+                    && current.Key == def.Key)
+                {
+                    return; // No change.
+                }
+
+                _coordinator.ChangeHotkey(def);
+                HotkeyDisplay = newValue.ToDisplayString();
+                LastError = null;
+                StatusText = $"{HotkeyDisplay} dinleniyor.";
+                _logger.LogInformation("Hotkey rebound to {Hotkey}.", HotkeyDisplay);
+            }
+            catch (Exception ex)
+            {
+                LastError = ex.Message;
+                StatusText = "Hotkey değiştirilemedi.";
+                _logger.LogError(ex, "Hotkey rebind failed.");
+            }
+        });
+    }
 
     // ---- Capture → Overlay → AI flow ---------------------------------
 
@@ -122,8 +181,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         LastCaptureAt = e.CapturedAt;
         LastError = null;
 
-        // The overlay is shown synchronously on the UI thread; the presenter
-        // handles the dispatcher marshalling internally.
         var vm = _presenter.ShowFor(e.Image, e.Region);
 
         // Wire selection→AI. Subscribe just for this overlay instance so the
@@ -159,11 +216,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _activeAnalysis = new CancellationTokenSource();
         var ct = _activeAnalysis.Token;
 
-        // The overlay window is the dispatcher we want to marshal back onto.
         var dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
         var windowSize = ResolveWindowSize(args.WindowSelection);
 
-        // Show the "analyzing…" state immediately so the user gets feedback.
         await dispatcher.InvokeAsync(() => vm.ShowAnalyzing(windowSize));
 
         try
@@ -171,10 +226,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             // 1. Map window-DIP selection → source-pixel selection.
             var pixelRegion = args.WindowSelection.ToSourcePixels(windowSize, args.SourceRegion);
 
-            // 2. Crop + encode (must happen on UI thread because BitmapSource
-            //    operations require dispatcher affinity for non-frozen sources;
-            //    our source IS frozen so background thread would also be safe,
-            //    but we marshal for consistency with WPF best practices).
+            // 2. Crop + encode on the dispatcher (BitmapSource ops are
+            //    safest there even when the source is frozen).
             byte[] pngBytes = await dispatcher.InvokeAsync(
                 () => ImageCropper.CropAndEncodePng(fullImage, pixelRegion));
 
@@ -185,7 +238,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
             ct.ThrowIfCancellationRequested();
 
-            // 4. Push the answer back to the VM on the UI thread.
             await dispatcher.InvokeAsync(() => vm.ShowResult(result.Text, windowSize));
 
             StatusText = $"Yanıt alındı ({result.Model}, {result.OutputTokens ?? 0} token).";
@@ -215,7 +267,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// <summary>
     /// Resolves the active overlay window's render size so we can map
     /// window-DIP selections to source pixels and position the result panel.
-    /// Falls back to the primary screen's working area if no window is active.
     /// </summary>
     private static Size ResolveWindowSize(Rect windowSelection)
     {
@@ -228,11 +279,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             }
         }
 
-        // Fallback: assume the selection itself was within a primary-monitor-sized
-        // window. Better than zero (which would zero-out pixel mapping).
+        // Fallback: use the virtual screen size (spans all monitors).
         return new Size(
-            Math.Max(SystemParameters.PrimaryScreenWidth, windowSelection.Right),
-            Math.Max(SystemParameters.PrimaryScreenHeight, windowSelection.Bottom));
+            Math.Max(SystemParameters.VirtualScreenWidth, windowSelection.Right),
+            Math.Max(SystemParameters.VirtualScreenHeight, windowSelection.Bottom));
     }
 
     // ---- Cleanup ------------------------------------------------------
@@ -242,6 +292,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         if (_disposed) return;
         _disposed = true;
 
+        _hotkeyChangeSubscription?.Dispose();
         _coordinator.ScreenCaptured -= OnScreenCaptured;
         _coordinator.CaptureFailed -= OnCaptureFailed;
 

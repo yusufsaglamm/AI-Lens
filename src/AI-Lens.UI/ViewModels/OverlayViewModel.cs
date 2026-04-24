@@ -43,6 +43,7 @@ public sealed partial class OverlayViewModel : ObservableObject
     [ObservableProperty] private string? _resultErrorText;
     [ObservableProperty] private double _resultPanelX;
     [ObservableProperty] private double _resultPanelY;
+    [ObservableProperty] private string? _copyStatusText;
 
     [ObservableProperty]
     private string _hintText = "Bir alan seçmek için sürükle  •  ESC: kapat";
@@ -60,17 +61,33 @@ public sealed partial class OverlayViewModel : ObservableObject
     /// <summary>True iff <see cref="ResultErrorText"/> has content to render.</summary>
     public bool HasResultError => !string.IsNullOrEmpty(ResultErrorText);
 
+    /// <summary>True iff there is something useful to copy to the clipboard
+    /// (the AI's textual answer — not the loading placeholder).</summary>
+    public bool CanCopy => IsResultVisible && !IsAnalyzing && HasResultText;
+
     partial void OnResultTextChanged(string value)
-        => OnPropertyChanged(nameof(HasResultText));
+    {
+        OnPropertyChanged(nameof(HasResultText));
+        OnPropertyChanged(nameof(CanCopy));
+        CopyResultCommand.NotifyCanExecuteChanged();
+    }
 
     partial void OnResultErrorTextChanged(string? value)
         => OnPropertyChanged(nameof(HasResultError));
 
     partial void OnIsAnalyzingChanged(bool value)
-        => OnPropertyChanged(nameof(HeaderStateText));
+    {
+        OnPropertyChanged(nameof(HeaderStateText));
+        OnPropertyChanged(nameof(CanCopy));
+        CopyResultCommand.NotifyCanExecuteChanged();
+    }
 
     partial void OnIsResultVisibleChanged(bool value)
-        => OnPropertyChanged(nameof(HeaderStateText));
+    {
+        OnPropertyChanged(nameof(HeaderStateText));
+        OnPropertyChanged(nameof(CanCopy));
+        CopyResultCommand.NotifyCanExecuteChanged();
+    }
 
     private Point _selectionStart;
 
@@ -128,7 +145,6 @@ public sealed partial class OverlayViewModel : ObservableObject
     {
         if (!IsSelecting) return;
 
-        // Allow dragging in any direction by normalising start/current.
         SelectionX = Math.Min(_selectionStart.X, current.X);
         SelectionY = Math.Min(_selectionStart.Y, current.Y);
         SelectionWidth = Math.Abs(current.X - _selectionStart.X);
@@ -164,6 +180,23 @@ public sealed partial class OverlayViewModel : ObservableObject
         OverlayDismissed?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>Copies the AI answer to the system clipboard.</summary>
+    [RelayCommand(CanExecute = nameof(CanCopy))]
+    private void CopyResult()
+    {
+        try
+        {
+            Clipboard.SetText(ResultText);
+            CopyStatusText = "Kopyalandı.";
+        }
+        catch (Exception ex)
+        {
+            // Clipboard.SetText can throw COMException under remote desktop
+            // / locked sessions — surface the failure but don't crash.
+            CopyStatusText = $"Kopyalanamadı: {ex.Message}";
+        }
+    }
+
     // ---- Result panel API (driven by orchestrator) ---------------------
 
     /// <summary>
@@ -175,6 +208,7 @@ public sealed partial class OverlayViewModel : ObservableObject
     {
         ResultText = analyzingText;
         ResultErrorText = null;
+        CopyStatusText = null;
         IsAnalyzing = true;
         IsResultVisible = true;
         UpdateResultPanelPosition(windowSize);
@@ -187,6 +221,7 @@ public sealed partial class OverlayViewModel : ObservableObject
             ? "(AI boş bir yanıt döndürdü.)"
             : text.Trim();
         ResultErrorText = null;
+        CopyStatusText = null;
         IsAnalyzing = false;
         IsResultVisible = true;
         UpdateResultPanelPosition(windowSize);
@@ -197,6 +232,7 @@ public sealed partial class OverlayViewModel : ObservableObject
     {
         ResultText = string.Empty;
         ResultErrorText = message;
+        CopyStatusText = null;
         IsAnalyzing = false;
         IsResultVisible = true;
         UpdateResultPanelPosition(windowSize);
@@ -217,6 +253,7 @@ public sealed partial class OverlayViewModel : ObservableObject
         IsAnalyzing = false;
         ResultText = string.Empty;
         ResultErrorText = null;
+        CopyStatusText = null;
     }
 
     /// <summary>
@@ -229,18 +266,13 @@ public sealed partial class OverlayViewModel : ObservableObject
     private void UpdateResultPanelPosition(Size windowSize)
     {
         const double PanelWidth = 360;
-        const double PanelHeight = 220;
+        const double PanelHeight = 260;
         const double Gap = 12;
 
-        // Try to the right of the selection.
         var x = SelectionX + SelectionWidth + Gap;
         if (x + PanelWidth > windowSize.Width)
-        {
-            // No room on the right — flip to the left.
             x = SelectionX - PanelWidth - Gap;
-        }
 
-        // If still off-screen (very narrow viewport), clamp to a margin.
         x = Math.Clamp(x, 16, Math.Max(16, windowSize.Width - PanelWidth - 16));
 
         var y = SelectionY;

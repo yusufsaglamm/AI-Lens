@@ -1,6 +1,6 @@
 using System;
-using System.Buffers.Text;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading;
@@ -39,16 +39,16 @@ public sealed class OpenAiVisionService : IVisionService
     };
 
     private readonly IHttpClientFactory _httpClientFactory;
-    private readonly OpenAiOptions _options;
+    private readonly IOptionsMonitor<OpenAiOptions> _optionsMonitor;
     private readonly ILogger<OpenAiVisionService> _logger;
 
     public OpenAiVisionService(
         IHttpClientFactory httpClientFactory,
-        IOptions<OpenAiOptions> options,
+        IOptionsMonitor<OpenAiOptions> optionsMonitor,
         ILogger<OpenAiVisionService>? logger = null)
     {
         _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
-        _options = options?.Value ?? throw new ArgumentNullException(nameof(options));
+        _optionsMonitor = optionsMonitor ?? throw new ArgumentNullException(nameof(optionsMonitor));
         _logger = logger ?? NullLogger<OpenAiVisionService>.Instance;
     }
 
@@ -59,9 +59,14 @@ public sealed class OpenAiVisionService : IVisionService
         ArgumentNullException.ThrowIfNull(request);
         if (request.ImageBytes.IsEmpty)
             throw new ArgumentException("ImageBytes cannot be empty.", nameof(request));
-        if (string.IsNullOrWhiteSpace(_options.ApiKey))
+
+        // Pull the latest options snapshot so a settings-window save takes
+        // effect on the very next call (no app restart required).
+        var options = _optionsMonitor.CurrentValue;
+        if (string.IsNullOrWhiteSpace(options.ApiKey))
             throw new InvalidOperationException(
-                "OpenAI:ApiKey is not configured. Set it via dotnet user-secrets or environment.");
+                "OpenAI:ApiKey is not configured. Set it in the settings window, "
+                + "via dotnet user-secrets, or as an environment variable.");
 
         var dataUrl = ToDataUrl(request.ImageBytes.Span, request.MimeType);
         var userPrompt = string.IsNullOrWhiteSpace(request.UserPrompt)
@@ -70,8 +75,8 @@ public sealed class OpenAiVisionService : IVisionService
 
         var payload = new ChatCompletionRequest
         {
-            Model = _options.Model,
-            MaxTokens = request.MaxOutputTokens ?? _options.MaxOutputTokens,
+            Model = options.Model,
+            MaxTokens = request.MaxOutputTokens ?? options.MaxOutputTokens,
             Temperature = 0.2, // low temperature — we want OCR fidelity, not creativity
             Messages = new[]
             {
@@ -89,7 +94,7 @@ public sealed class OpenAiVisionService : IVisionService
                         ContentPart.Of(new ImageUrlPayload
                         {
                             Url = dataUrl,
-                            Detail = _options.ImageDetail,
+                            Detail = options.ImageDetail,
                         }),
                     },
                 },
@@ -98,8 +103,17 @@ public sealed class OpenAiVisionService : IVisionService
 
         var http = _httpClientFactory.CreateClient(HttpClientName);
 
+        // Build the request manually so we can attach a per-request bearer
+        // token from the latest options snapshot. (Baking it into the
+        // HttpClient at registration time would freeze the API key at startup.)
+        using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "chat/completions")
+        {
+            Content = JsonContent.Create(payload, options: SerializerOptions),
+        };
+        httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", options.ApiKey);
+
         using var httpResponse = await http
-            .PostAsJsonAsync("chat/completions", payload, SerializerOptions, cancellationToken)
+            .SendAsync(httpRequest, cancellationToken)
             .ConfigureAwait(false);
 
         if (!httpResponse.IsSuccessStatusCode)
@@ -123,7 +137,7 @@ public sealed class OpenAiVisionService : IVisionService
 
         return new VisionResult(
             Text: text,
-            Model: response.Model ?? _options.Model,
+            Model: response.Model ?? options.Model,
             FinishReason: choice?.FinishReason,
             InputTokens: response.Usage?.PromptTokens,
             OutputTokens: response.Usage?.CompletionTokens);

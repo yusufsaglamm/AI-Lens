@@ -9,7 +9,7 @@
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
-        WindowState="Maximized"
+        WindowState="Normal"
         ResizeMode="NoResize"
         Topmost="True"
         ShowInTaskbar="False"
@@ -19,6 +19,13 @@
         SnapsToDevicePixels="True"
         Title="AI-Lens Overlay">
 
+    <!--
+        WindowState is intentionally Normal (not Maximized): WPF's Maximized
+        only covers the monitor that owns the window. We want the overlay
+        to span every attached monitor, so OverlayPresenter sets explicit
+        Left/Top/Width/Height from the virtual-screen bounds before showing.
+    -->
+
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
     </Window.Resources>
@@ -27,8 +34,7 @@
          1) the captured screenshot pinned to the full window,
          2) a dimming scrim (so the user can see the rubber-band more easily),
          3) a Canvas that hosts the rubber-band rectangle and the AI result panel,
-         4) a hint banner.
-         The Canvas pulls absolute coordinates from the VM; nothing else needs sizing. -->
+         4) a hint banner. -->
     <Grid>
         <Image Source="{Binding CapturedImage}"
                Stretch="UniformToFill"
@@ -52,14 +58,13 @@
                        IsHitTestVisible="False" />
 
             <!-- AI result panel: shown after the user finishes a selection.
-                 Positioned next to the selection by the VM (ResultPanelX/Y).
-                 Modern look: rounded corners, soft drop shadow, semi-transparent dark background. -->
+                 Positioned next to the selection by the VM (ResultPanelX/Y). -->
             <Border x:Name="ResultPanel"
                     Visibility="{Binding IsResultVisible, Converter={StaticResource BoolToVis}}"
                     Canvas.Left="{Binding ResultPanelX}"
                     Canvas.Top="{Binding ResultPanelY}"
                     Width="360"
-                    MaxHeight="420"
+                    MaxHeight="460"
                     CornerRadius="14"
                     Padding="18,14,18,14"
                     Background="#E61C1C24"
@@ -76,9 +81,10 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
-                    <!-- Header strip: "AI-Lens" badge + state ("Analiz ediliyor..." vs final answer) -->
+                    <!-- Header strip: "AI-Lens" badge + state -->
                     <StackPanel Grid.Row="0"
                                 Orientation="Horizontal"
                                 Margin="0,0,0,10">
@@ -98,9 +104,7 @@
                                    VerticalAlignment="Center" />
                     </StackPanel>
 
-                    <!-- Body: scrollable answer or error.
-                         When IsAnalyzing is true the VM puts a placeholder ("AI analiz ediyor...")
-                         into ResultText so we don't need a separate spinner control. -->
+                    <!-- Body: scrollable answer or error -->
                     <ScrollViewer Grid.Row="1"
                                   VerticalScrollBarVisibility="Auto"
                                   HorizontalScrollBarVisibility="Disabled">
@@ -119,6 +123,30 @@
                                        Visibility="{Binding HasResultError, Converter={StaticResource BoolToVis}}" />
                         </StackPanel>
                     </ScrollViewer>
+
+                    <!-- Footer: copy button + status text -->
+                    <Grid Grid.Row="2" Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding CopyStatusText}"
+                                   Foreground="#7CD18F"
+                                   FontSize="11"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+
+                        <Button Grid.Column="1"
+                                Content="Kopyala"
+                                Command="{Binding CopyResultCommand}"
+                                Padding="12,4"
+                                BorderThickness="0"
+                                Background="#FF3F3F4A"
+                                Foreground="#F2F2F4"
+                                Cursor="Hand" />
+                    </Grid>
                 </Grid>
             </Border>
         </Canvas>
