@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>AILens.AI</RootNamespace>
+    <AssemblyName>AI-Lens.AI</AssemblyName>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AI-Lens.Core\AI-Lens.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Concrete AI provider packages will be added in the next iteration:
+           - OpenAI (official)
+           - Google.Cloud.Vision.V1
+           - Microsoft.Extensions.Http + Polly for resilience
+         For now this project only declares the namespace skeleton so the
+         solution builds and the DI shape is set. -->
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.2" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.2" />
+  </ItemGroup>
+
+</Project>

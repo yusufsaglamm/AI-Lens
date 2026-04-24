@@ -1,0 +1,84 @@
+<Window x:Class="AILens.UI.Views.OverlayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:AILens.UI.ViewModels"
+        mc:Ignorable="d"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        d:DataContext="{d:DesignInstance Type=vm:OverlayViewModel, IsDesignTimeCreatable=False}"
+
+        Title="AI-Lens Overlay"
+
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        WindowState="Maximized"
+        WindowStartupLocation="Manual"
+        Topmost="True"
+        ShowInTaskbar="False"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        Cursor="Cross"
+
+        Focusable="True"
+        FocusManager.FocusedElement="{Binding RelativeSource={RelativeSource Self}}"
+
+        KeyDown="Window_KeyDown"
+        MouseLeftButtonDown="Window_MouseLeftButtonDown"
+        MouseMove="Window_MouseMove"
+        MouseLeftButtonUp="Window_MouseLeftButtonUp"
+        MouseRightButtonDown="Window_MouseRightButtonDown"
+        Deactivated="Window_Deactivated">
+
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </Window.Resources>
+
+    <!-- Grid layers, bottom-up:
+         1. Captured screenshot (UniformToFill)
+         2. Dim scrim (so selection pops out)
+         3. Selection rectangle on a Canvas
+         4. Hint text overlay -->
+    <Grid x:Name="RootGrid">
+
+        <!-- 1. The captured screenshot -->
+        <Image Source="{Binding CapturedImage}"
+               Stretch="UniformToFill"
+               IsHitTestVisible="False" />
+
+        <!-- 2. Dim layer above the screenshot. Lets the user see the screen
+                while making it clear the overlay is "modal". -->
+        <Rectangle Fill="#66000000" IsHitTestVisible="False" />
+
+        <!-- 3. Selection rectangle. Drawn on a Canvas so we can position it
+                with absolute Canvas.Left/Top bound to the VM. -->
+        <Canvas IsHitTestVisible="False">
+            <Rectangle x:Name="SelectionRect"
+                       Visibility="{Binding IsSelecting, Converter={StaticResource BoolToVis}}"
+                       Canvas.Left="{Binding SelectionX}"
+                       Canvas.Top="{Binding SelectionY}"
+                       Width="{Binding SelectionWidth}"
+                       Height="{Binding SelectionHeight}"
+                       Stroke="#FFFF3344"
+                       StrokeThickness="2"
+                       StrokeDashArray="6 3"
+                       Fill="#33FF3344"
+                       SnapsToDevicePixels="True" />
+        </Canvas>
+
+        <!-- 4. Top hint banner -->
+        <Border HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Margin="0,32,0,0"
+                Padding="16,8"
+                CornerRadius="6"
+                Background="#CC202020"
+                IsHitTestVisible="False">
+            <TextBlock Text="{Binding HintText}"
+                       Foreground="White"
+                       FontSize="14"
+                       FontWeight="Medium" />
+        </Border>
+    </Grid>
+</Window>

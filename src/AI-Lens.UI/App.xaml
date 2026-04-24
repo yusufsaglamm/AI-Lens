@@ -1,0 +1,12 @@
+<Application x:Class="AILens.UI.App"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             ShutdownMode="OnExplicitShutdown">
+    <!-- ShutdownMode=OnExplicitShutdown so the app keeps running when the
+         overlay (the only Window) is closed. We exit only via the tray icon. -->
+    <Application.Resources>
+        <ResourceDictionary>
+            <!-- Global styles / themes will live here. -->
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>
