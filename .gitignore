@@ -1,0 +1,57 @@
+# --- Visual Studio / Rider / VS Code ---------------------------------------
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# --- Build outputs ----------------------------------------------------------
+[Bb]in/
+[Oo]bj/
+[Oo]ut/
+[Ll]og/
+[Ll]ogs/
+[Pp]ublish/
+
+# --- NuGet ------------------------------------------------------------------
+*.nupkg
+*.snupkg
+**/packages/*
+!**/packages/build/
+.nuget/
+
+# --- Test results -----------------------------------------------------------
+[Tt]est[Rr]esult*/
+*.coverage
+*.coveragexml
+coverage*.json
+coverage*.xml
+coverage*.info
+
+# --- Rider / ReSharper ------------------------------------------------------
+_ReSharper*/
+*.[Rr]e[Ss]harper
+*.DotSettings.user
+
+# --- Misc -------------------------------------------------------------------
+*.swp
+*.bak
+*.orig
+*.rej
+*.log
+*.tlog
+*.dbmdl
+*.tmp
+Thumbs.db
+.DS_Store
+
+# --- App-specific -----------------------------------------------------------
+# AI-Lens local user settings (per-machine).
+appsettings.Development.json
+appsettings.*.local.json
+secrets.json
+
+# Captured screenshots from manual testing
+captures/
