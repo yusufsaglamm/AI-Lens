@@ -39,7 +39,9 @@ public sealed class OverlayPresenter : IOverlayPresenter
             // mashes the hotkey before completing a selection.
             CloseActiveCore();
 
-            var window = new OverlayWindow { DataContext = viewModel };
+            // OverlayWindow's constructor takes the VM (so the
+            // OverlayDismissed handler is wired before Show() can fire it).
+            var window = new OverlayWindow(viewModel);
             window.Closed += (_, _) =>
             {
                 if (_activeWindow == window) _activeWindow = null;
