@@ -10,6 +10,7 @@
     <RootNamespace>AILens.UI</RootNamespace>
     <AssemblyName>AI-Lens</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Resources\AI-Lens.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>

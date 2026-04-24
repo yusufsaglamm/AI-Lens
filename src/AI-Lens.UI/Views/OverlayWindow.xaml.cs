@@ -13,7 +13,8 @@ namespace AILens.UI.Views;
 ///
 /// Crucially we do NOT close the window when a selection completes — the AI
 /// result panel is rendered inside this overlay, so the window stays open
-/// until the user explicitly dismisses it (ESC / right-click / loss of focus).
+/// until the user explicitly dismisses it (ESC / right-click / loss of focus
+/// while no result is on screen).
 /// </summary>
 public partial class OverlayWindow : Window
 {
@@ -50,7 +51,8 @@ public partial class OverlayWindow : Window
     {
         base.OnMouseLeftButtonDown(e);
         // While the result panel is visible, ignore stray clicks so the user
-        // can scroll inside it without accidentally starting a new selection.
+        // can scroll inside it / hit Kopyala without accidentally starting
+        // a new selection.
         if (_vm.IsResultVisible) return;
 
         CaptureMouse();

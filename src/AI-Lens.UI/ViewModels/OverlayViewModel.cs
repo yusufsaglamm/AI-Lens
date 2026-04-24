@@ -43,6 +43,7 @@ public sealed partial class OverlayViewModel : ObservableObject
     [ObservableProperty] private string? _resultErrorText;
     [ObservableProperty] private double _resultPanelX;
     [ObservableProperty] private double _resultPanelY;
+    [ObservableProperty] private string? _copyStatusText;
 
     [ObservableProperty]
     private string _hintText = "Bir alan seçmek için sürükle  •  ESC: kapat";
@@ -60,17 +61,33 @@ public sealed partial class OverlayViewModel : ObservableObject
     /// <summary>True iff <see cref="ResultErrorText"/> has content to render.</summary>
     public bool HasResultError => !string.IsNullOrEmpty(ResultErrorText);
 
+    /// <summary>True iff there is something useful to copy to the clipboard
+    /// (the AI's textual answer — not the loading placeholder).</summary>
+    public bool CanCopy => IsResultVisible && !IsAnalyzing && HasResultText;
+
     partial void OnResultTextChanged(string value)
-        => OnPropertyChanged(nameof(HasResultText));
+    {
+        OnPropertyChanged(nameof(HasResultText));
+        OnPropertyChanged(nameof(CanCopy));
+        CopyResultCommand.NotifyCanExecuteChanged();
+    }
 
     partial void OnResultErrorTextChanged(string? value)
         => OnPropertyChanged(nameof(HasResultError));
 
     partial void OnIsAnalyzingChanged(bool value)
-        => OnPropertyChanged(nameof(HeaderStateText));
+    {
+        OnPropertyChanged(nameof(HeaderStateText));
+        OnPropertyChanged(nameof(CanCopy));
+        CopyResultCommand.NotifyCanExecuteChanged();
+    }
 
     partial void OnIsResultVisibleChanged(bool value)
-        => OnPropertyChanged(nameof(HeaderStateText));
+    {
+        OnPropertyChanged(nameof(HeaderStateText));
+        OnPropertyChanged(nameof(CanCopy));
+        CopyResultCommand.NotifyCanExecuteChanged();
+    }
 
     private Point _selectionStart;
 
@@ -128,7 +145,6 @@ public sealed partial class OverlayViewModel : ObservableObject
     {
         if (!IsSelecting) return;
 
-        // Allow dragging in any direction by normalising start/current.
         SelectionX = Math.Min(_selectionStart.X, current.X);
         SelectionY = Math.Min(_selectionStart.Y, current.Y);
         SelectionWidth = Math.Abs(current.X - _selectionStart.X);
@@ -164,6 +180,23 @@ public sealed partial class OverlayViewModel : ObservableObject
         OverlayDismissed?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>Copies the AI answer to the system clipboard.</summary>
+    [RelayCommand(CanExecute = nameof(CanCopy))]
+    private void CopyResult()
+    {
+        try
+        {
+            Clipboard.SetText(ResultText);
+            CopyStatusText = "Kopyalandı.";
+        }
+        catch (Exception ex)
+        {
+            // Clipboard.SetText can throw COMException under remote desktop
+            // / locked sessions — surface the failure but don't crash.
+            CopyStatusText = $"Kopyalanamadı: {ex.Message}";
+        }
+    }
+
     // ---- Result panel API (driven by orchestrator) ---------------------
 
     /// <summary>
@@ -175,6 +208,7 @@ public sealed partial class OverlayViewModel : ObservableObject
     {
         ResultText = analyzingText;
         ResultErrorText = null;
+        CopyStatusText = null;
         IsAnalyzing = true;
         IsResultVisible = true;
         UpdateResultPanelPosition(windowSize);
@@ -187,6 +221,7 @@ public sealed partial class OverlayViewModel : ObservableObject
             ? "(AI boş bir yanıt döndürdü.)"
             : text.Trim();
         ResultErrorText = null;
+        CopyStatusText = null;
         IsAnalyzing = false;
         IsResultVisible = true;
         UpdateResultPanelPosition(windowSize);
@@ -197,6 +232,7 @@ public sealed partial class OverlayViewModel : ObservableObject
     {
         ResultText = string.Empty;
         ResultErrorText = message;
+        CopyStatusText = null;
         IsAnalyzing = false;
         IsResultVisible = true;
         UpdateResultPanelPosition(windowSize);
@@ -217,6 +253,7 @@ public sealed partial class OverlayViewModel : ObservableObject
         IsAnalyzing = false;
         ResultText = string.Empty;
         ResultErrorText = null;
+        CopyStatusText = null;
     }
 
     /// <summary>
@@ -229,18 +266,13 @@ public sealed partial class OverlayViewModel : ObservableObject
     private void UpdateResultPanelPosition(Size windowSize)
     {
         const double PanelWidth = 360;
-        const double PanelHeight = 220;
+        const double PanelHeight = 260;
         const double Gap = 12;
 
-        // Try to the right of the selection.
         var x = SelectionX + SelectionWidth + Gap;
         if (x + PanelWidth > windowSize.Width)
-        {
-            // No room on the right — flip to the left.
             x = SelectionX - PanelWidth - Gap;
-        }
 
-        // If still off-screen (very narrow viewport), clamp to a margin.
         x = Math.Clamp(x, 16, Math.Max(16, windowSize.Width - PanelWidth - 16));
 
         var y = SelectionY;
@@ -270,13 +302,26 @@ public sealed class RegionSelectedEventArgs : EventArgs
 }
 
 /// <summary>
-/// Maps a selection in window-space (DIPs) to source-image pixel space.
+/// Maps a selection in window-space (DIPs) to <em>bitmap-relative</em>
+/// pixel coordinates (i.e. 0-based against the captured screenshot).
 /// Lives here (not on <see cref="RegionSelectedEventArgs"/>) because the
 /// mapping needs the View's <c>ActualWidth/ActualHeight</c>, which only the
 /// View knows.
 /// </summary>
 public static class SelectionMappingExtensions
 {
+    /// <summary>
+    /// Converts a window-DIP selection into bitmap-relative pixel coordinates
+    /// suitable for <see cref="AILens.Core.Capture.ImageCropper.Crop"/>.
+    /// <para>
+    /// The captured bitmap's pixel <c>(0,0)</c> always corresponds to the
+    /// top-left of the virtual screen — even when
+    /// <see cref="ScreenRegion.X"/> / <see cref="ScreenRegion.Y"/> are
+    /// negative (e.g. a secondary monitor positioned to the left of the
+    /// primary). So we deliberately do <strong>not</strong> add the
+    /// virtual-screen origin here; the result is what the cropper expects.
+    /// </para>
+    /// </summary>
     public static ScreenRegion ToSourcePixels(
         this Rect windowSelection,
         Size windowSize,
@@ -289,8 +334,8 @@ public static class SelectionMappingExtensions
         var sy = sourceRegion.Height / windowSize.Height;
 
         return new ScreenRegion(
-            X: (int)Math.Round(windowSelection.X * sx) + sourceRegion.X,
-            Y: (int)Math.Round(windowSelection.Y * sy) + sourceRegion.Y,
+            X: (int)Math.Round(windowSelection.X * sx),
+            Y: (int)Math.Round(windowSelection.Y * sy),
             Width: (int)Math.Round(windowSelection.Width * sx),
             Height: (int)Math.Round(windowSelection.Height * sy));
     }

@@ -1,5 +1,4 @@
 using System;
-using System.Net.Http.Headers;
 using AILens.AI.OpenAI;
 using AILens.Core.Abstractions;
 using Microsoft.Extensions.Configuration;
@@ -37,12 +36,14 @@ public static class ServiceCollectionExtensions
         services
             .AddHttpClient(OpenAiVisionService.HttpClientName, (sp, http) =>
             {
+                // BaseAddress + Timeout are pinned at handler-creation time;
+                // Authorization is intentionally NOT baked here so a settings
+                // change to the API key takes effect without rebuilding the
+                // HttpClient handler cache. OpenAiVisionService attaches the
+                // bearer token per-request from IOptionsMonitor.CurrentValue.
                 var opt = sp.GetRequiredService<IOptions<OpenAiOptions>>().Value;
                 http.BaseAddress = opt.BaseUrl;
                 http.Timeout = opt.RequestTimeout;
-                http.DefaultRequestHeaders.Authorization =
-                    new AuthenticationHeaderValue("Bearer", opt.ApiKey);
-                // Helpful for OpenAI's request logs and debugging on their side.
                 http.DefaultRequestHeaders.UserAgent.ParseAdd("AI-Lens/0.1");
             });
 

@@ -25,28 +25,43 @@ namespace AILens.Core.Capture;
 /// </remarks>
 public sealed class GdiScreenCaptureService : IScreenCaptureService
 {
-    public BitmapSource CapturePrimaryScreen(out ScreenRegion region)
+    public BitmapSource CaptureVirtualScreen(out ScreenRegion region)
     {
-        // Read primary monitor size in physical pixels via Win32 — avoids a
-        // dependency on System.Windows.Forms.Screen and stays correct under
-        // Per-Monitor DPI Awareness V2 (set at app startup).
-        var width = NativeMethods.GetSystemMetrics(NativeMethods.SM_CXSCREEN);
-        var height = NativeMethods.GetSystemMetrics(NativeMethods.SM_CYSCREEN);
+        // Virtual screen = bounding rect across ALL attached monitors.
+        // X / Y can be negative when secondary monitors are positioned to
+        // the left of / above the primary one. Per-Monitor DPI Awareness V2
+        // (set at app startup) guarantees these values are physical pixels.
+        var x = NativeMethods.GetSystemMetrics(NativeMethods.SM_XVIRTUALSCREEN);
+        var y = NativeMethods.GetSystemMetrics(NativeMethods.SM_YVIRTUALSCREEN);
+        var width = NativeMethods.GetSystemMetrics(NativeMethods.SM_CXVIRTUALSCREEN);
+        var height = NativeMethods.GetSystemMetrics(NativeMethods.SM_CYVIRTUALSCREEN);
+
+        // Some virtualised / RDP environments return zero virtual-screen
+        // metrics; fall back to the primary monitor in that case.
+        if (width <= 0 || height <= 0)
+        {
+            width = NativeMethods.GetSystemMetrics(NativeMethods.SM_CXSCREEN);
+            height = NativeMethods.GetSystemMetrics(NativeMethods.SM_CYSCREEN);
+            x = y = 0;
+        }
 
         if (width <= 0 || height <= 0)
         {
             throw new InvalidOperationException(
-                $"Primary screen reported invalid dimensions ({width}x{height}).");
+                $"Virtual screen reported invalid dimensions ({width}x{height}).");
         }
 
-        region = new ScreenRegion(0, 0, width, height);
+        region = new ScreenRegion(x, y, width, height);
 
         using var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
         using (var graphics = Graphics.FromImage(bitmap))
         {
+            // Source coordinates are in virtual-screen space (can be negative);
+            // destination is always 0,0 because we want pixel(0,0) of the
+            // bitmap to map to the top-left of the virtual screen.
             graphics.CopyFromScreen(
-                sourceX: 0,
-                sourceY: 0,
+                sourceX: x,
+                sourceY: y,
                 destinationX: 0,
                 destinationY: 0,
                 blockRegionSize: new Size(width, height),

@@ -1,5 +1,7 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using AILens.Core.Capture;
 using AILens.UI.ViewModels;
@@ -11,10 +13,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace AILens.UI.Services;
 
 /// <summary>
-/// Default <see cref="IOverlayPresenter"/>. Marshals onto the WPF UI thread
-/// (so it can be safely called from the hotkey/capture pipeline, which may
-/// run on a background thread), constructs an <see cref="OverlayWindow"/>
-/// and a fresh <see cref="OverlayViewModel"/>, and wires them together.
+/// Default <see cref="IOverlayPresenter"/>. Marshals onto the WPF UI thread,
+/// constructs an <see cref="OverlayWindow"/> + a fresh
+/// <see cref="OverlayViewModel"/>, and sizes the window to span every
+/// attached monitor (the virtual screen).
 /// </summary>
 public sealed class OverlayPresenter : IOverlayPresenter
 {
@@ -35,22 +37,28 @@ public sealed class OverlayPresenter : IOverlayPresenter
         ArgumentNullException.ThrowIfNull(viewModel);
         RunOnUi(() =>
         {
-            // Only one overlay at a time — close the previous if the user
+            // Only one overlay at a time — close any previous if the user
             // mashes the hotkey before completing a selection.
             CloseActiveCore();
 
-            // OverlayWindow's constructor takes the VM (so the
-            // OverlayDismissed handler is wired before Show() can fire it).
             var window = new OverlayWindow(viewModel);
             window.Closed += (_, _) =>
             {
                 if (_activeWindow == window) _activeWindow = null;
             };
 
+            // Span the entire virtual screen (all monitors). WPF's
+            // Maximized state only covers the monitor that owns the window,
+            // which would leave secondary monitors uncovered. So we
+            // compute the virtual-screen bounds in DIPs and set them
+            // explicitly.
+            ApplyVirtualScreenBounds(window);
+
             _activeWindow = window;
             window.Show();
             window.Activate();
-            _logger.LogDebug("Overlay window shown.");
+            _logger.LogDebug("Overlay window shown at {L},{T} ({W}x{H} DIP).",
+                window.Left, window.Top, window.Width, window.Height);
         });
     }
 
@@ -58,8 +66,6 @@ public sealed class OverlayPresenter : IOverlayPresenter
     {
         ArgumentNullException.ThrowIfNull(capturedImage);
 
-        // Resolve a fresh VM from the container so any future dependencies
-        // (e.g. an analysis service injected into the VM) come pre-wired.
         var vm = _services.GetRequiredService<OverlayViewModel>();
         vm.Initialize(capturedImage, sourceRegion);
         Show(vm);
@@ -77,6 +83,39 @@ public sealed class OverlayPresenter : IOverlayPresenter
             _logger.LogWarning(ex, "Failed to close active overlay window.");
         }
         _activeWindow = null;
+    }
+
+    /// <summary>
+    /// Sets <see cref="Window.Left"/> / <see cref="Window.Top"/> /
+    /// <see cref="Window.Width"/> / <see cref="Window.Height"/> so the
+    /// window spans every monitor. <see cref="SystemParameters.VirtualScreen*"/>
+    /// returns DIPs which is exactly what WPF Window properties expect, so
+    /// no per-monitor DPI conversion is needed here even on mixed-DPI
+    /// setups (Per-Monitor V2 is enabled at app startup).
+    /// </summary>
+    private static void ApplyVirtualScreenBounds(Window window)
+    {
+        var left = SystemParameters.VirtualScreenLeft;
+        var top = SystemParameters.VirtualScreenTop;
+        var width = SystemParameters.VirtualScreenWidth;
+        var height = SystemParameters.VirtualScreenHeight;
+
+        // Defensive fallback: if WPF reports zero (RDP / odd virtualised
+        // sessions), fall back to the primary work area so we still cover
+        // *something* rather than rendering a 0x0 invisible window.
+        if (width <= 0 || height <= 0)
+        {
+            left = 0;
+            top = 0;
+            width = SystemParameters.PrimaryScreenWidth;
+            height = SystemParameters.PrimaryScreenHeight;
+        }
+
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.Left = left;
+        window.Top = top;
+        window.Width = width;
+        window.Height = height;
     }
 
     private static void RunOnUi(Action action)
