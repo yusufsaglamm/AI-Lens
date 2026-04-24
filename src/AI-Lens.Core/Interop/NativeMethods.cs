@@ -28,6 +28,16 @@ internal static class NativeMethods
     public const int SM_CYSCREEN = 1;
 
     /// <summary>
+    /// Virtual screen metrics — span across all attached monitors.
+    /// X and Y are signed and can be negative when secondary monitors are
+    /// positioned to the left of / above the primary monitor.
+    /// </summary>
+    public const int SM_XVIRTUALSCREEN = 76;
+    public const int SM_YVIRTUALSCREEN = 77;
+    public const int SM_CXVIRTUALSCREEN = 78;
+    public const int SM_CYVIRTUALSCREEN = 79;
+
+    /// <summary>
     /// Returns various system metrics. We use it to read the primary monitor's
     /// physical width/height (in pixels) without taking a dependency on
     /// <c>System.Windows.Forms</c>.

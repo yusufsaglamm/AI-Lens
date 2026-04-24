@@ -10,9 +10,12 @@ namespace AILens.Core.Capture;
 public interface IScreenCaptureService
 {
     /// <summary>
-    /// Captures the entire primary monitor at full physical resolution.
+    /// Captures the entire virtual screen — the bounding rectangle that spans
+    /// every attached monitor — at full physical resolution. <see cref="ScreenRegion.X"/>
+    /// and <see cref="ScreenRegion.Y"/> may be negative when secondary monitors
+    /// are positioned to the left of / above the primary monitor.
     /// </summary>
     /// <param name="region">Bounds (in physical pixels) of the captured area.</param>
     /// <returns>A frozen <see cref="BitmapSource"/> containing the screen pixels.</returns>
-    BitmapSource CapturePrimaryScreen(out ScreenRegion region);
+    BitmapSource CaptureVirtualScreen(out ScreenRegion region);
 }

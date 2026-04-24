@@ -2,58 +2,49 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="clr-namespace:AILens.UI.ViewModels"
-        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:OverlayViewModel}"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-        d:DataContext="{d:DesignInstance Type=vm:OverlayViewModel, IsDesignTimeCreatable=False}"
-
-        Title="AI-Lens Overlay"
-
+        mc:Ignorable="d"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
+        WindowState="Normal"
         ResizeMode="NoResize"
-        WindowState="Maximized"
-        WindowStartupLocation="Manual"
         Topmost="True"
         ShowInTaskbar="False"
+        Cursor="Cross"
+        Focusable="True"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
-        Cursor="Cross"
+        Title="AI-Lens Overlay">
 
-        Focusable="True"
-        FocusManager.FocusedElement="{Binding RelativeSource={RelativeSource Self}}"
-
-        KeyDown="Window_KeyDown"
-        MouseLeftButtonDown="Window_MouseLeftButtonDown"
-        MouseMove="Window_MouseMove"
-        MouseLeftButtonUp="Window_MouseLeftButtonUp"
-        MouseRightButtonDown="Window_MouseRightButtonDown"
-        Deactivated="Window_Deactivated">
+    <!--
+        WindowState is intentionally Normal (not Maximized): WPF's Maximized
+        only covers the monitor that owns the window. We want the overlay
+        to span every attached monitor, so OverlayPresenter sets explicit
+        Left/Top/Width/Height from the virtual-screen bounds before showing.
+    -->
 
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
     </Window.Resources>
 
-    <!-- Grid layers, bottom-up:
-         1. Captured screenshot (UniformToFill)
-         2. Dim scrim (so selection pops out)
-         3. Selection rectangle on a Canvas
-         4. Hint text overlay -->
-    <Grid x:Name="RootGrid">
-
-        <!-- 1. The captured screenshot -->
+    <!-- Layered visual stack:
+         1) the captured screenshot pinned to the full window,
+         2) a dimming scrim (so the user can see the rubber-band more easily),
+         3) a Canvas that hosts the rubber-band rectangle and the AI result panel,
+         4) a hint banner. -->
+    <Grid>
         <Image Source="{Binding CapturedImage}"
                Stretch="UniformToFill"
                IsHitTestVisible="False" />
 
-        <!-- 2. Dim layer above the screenshot. Lets the user see the screen
-                while making it clear the overlay is "modal". -->
-        <Rectangle Fill="#66000000" IsHitTestVisible="False" />
+        <Rectangle Fill="#66000000"
+                   IsHitTestVisible="False" />
 
-        <!-- 3. Selection rectangle. Drawn on a Canvas so we can position it
-                with absolute Canvas.Left/Top bound to the VM. -->
-        <Canvas IsHitTestVisible="False">
+        <Canvas x:Name="OverlayCanvas">
+            <!-- Rubber-band selection rectangle -->
             <Rectangle x:Name="SelectionRect"
                        Visibility="{Binding IsSelecting, Converter={StaticResource BoolToVis}}"
                        Canvas.Left="{Binding SelectionX}"
@@ -64,21 +55,115 @@
                        StrokeThickness="2"
                        StrokeDashArray="6 3"
                        Fill="#33FF3344"
-                       SnapsToDevicePixels="True" />
+                       IsHitTestVisible="False" />
+
+            <!-- AI result panel: shown after the user finishes a selection.
+                 Positioned next to the selection by the VM (ResultPanelX/Y). -->
+            <Border x:Name="ResultPanel"
+                    Visibility="{Binding IsResultVisible, Converter={StaticResource BoolToVis}}"
+                    Canvas.Left="{Binding ResultPanelX}"
+                    Canvas.Top="{Binding ResultPanelY}"
+                    Width="360"
+                    MaxHeight="460"
+                    CornerRadius="14"
+                    Padding="18,14,18,14"
+                    Background="#E61C1C24"
+                    BorderBrush="#33FFFFFF"
+                    BorderThickness="1">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="24"
+                                      Direction="270"
+                                      ShadowDepth="6"
+                                      Opacity="0.55"
+                                      Color="#000000" />
+                </Border.Effect>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Header strip: "AI-Lens" badge + state -->
+                    <StackPanel Grid.Row="0"
+                                Orientation="Horizontal"
+                                Margin="0,0,0,10">
+                        <Border Background="#FFFF3344"
+                                CornerRadius="6"
+                                Padding="6,2"
+                                VerticalAlignment="Center">
+                            <TextBlock Text="AI-Lens"
+                                       Foreground="White"
+                                       FontSize="11"
+                                       FontWeight="SemiBold" />
+                        </Border>
+                        <TextBlock Text="{Binding HeaderStateText}"
+                                   Foreground="#A8A8B0"
+                                   FontSize="11"
+                                   Margin="10,0,0,0"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <!-- Body: scrollable answer or error -->
+                    <ScrollViewer Grid.Row="1"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <TextBlock Text="{Binding ResultText}"
+                                       Foreground="#F2F2F4"
+                                       FontSize="14"
+                                       LineHeight="20"
+                                       TextWrapping="Wrap"
+                                       Visibility="{Binding HasResultText, Converter={StaticResource BoolToVis}}" />
+                            <TextBlock Text="{Binding ResultErrorText}"
+                                       Foreground="#FF7A85"
+                                       FontSize="13"
+                                       LineHeight="18"
+                                       TextWrapping="Wrap"
+                                       Visibility="{Binding HasResultError, Converter={StaticResource BoolToVis}}" />
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- Footer: copy button + status text -->
+                    <Grid Grid.Row="2" Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0"
+                                   Text="{Binding CopyStatusText}"
+                                   Foreground="#7CD18F"
+                                   FontSize="11"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+
+                        <Button Grid.Column="1"
+                                Content="Kopyala"
+                                Command="{Binding CopyResultCommand}"
+                                Padding="12,4"
+                                BorderThickness="0"
+                                Background="#FF3F3F4A"
+                                Foreground="#F2F2F4"
+                                Cursor="Hand" />
+                    </Grid>
+                </Grid>
+            </Border>
         </Canvas>
 
-        <!-- 4. Top hint banner -->
-        <Border HorizontalAlignment="Center"
-                VerticalAlignment="Top"
-                Margin="0,32,0,0"
-                Padding="16,8"
-                CornerRadius="6"
-                Background="#CC202020"
+        <!-- Top hint banner -->
+        <Border VerticalAlignment="Top"
+                HorizontalAlignment="Center"
+                Margin="0,24,0,0"
+                Padding="14,8"
+                CornerRadius="999"
+                Background="#CC1C1C24"
+                BorderBrush="#33FFFFFF"
+                BorderThickness="1"
                 IsHitTestVisible="False">
             <TextBlock Text="{Binding HintText}"
-                       Foreground="White"
-                       FontSize="14"
-                       FontWeight="Medium" />
+                       Foreground="#F2F2F4"
+                       FontSize="12" />
         </Border>
     </Grid>
 </Window>

@@ -1,0 +1,176 @@
+<Window x:Class="AILens.UI.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="clr-namespace:AILens.UI.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        d:DataContext="{d:DesignInstance Type=vm:SettingsViewModel}"
+        mc:Ignorable="d"
+        Title="AI-Lens — Ayarlar"
+        Width="520"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="NoResize"
+        Background="#FF1C1C24"
+        Foreground="#F2F2F4"
+        FontFamily="Segoe UI"
+        FontSize="13">
+
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <Style TargetType="Label">
+            <Setter Property="Foreground" Value="#A8A8B0" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Margin" Value="0,8,0,2" />
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="#FF26262E" />
+            <Setter Property="Foreground" Value="#F2F2F4" />
+            <Setter Property="BorderBrush" Value="#33FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,6" />
+        </Style>
+        <Style TargetType="PasswordBox">
+            <Setter Property="Background" Value="#FF26262E" />
+            <Setter Property="Foreground" Value="#F2F2F4" />
+            <Setter Property="BorderBrush" Value="#33FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="8,6" />
+        </Style>
+        <Style TargetType="ComboBox">
+            <Setter Property="Background" Value="#FF26262E" />
+            <Setter Property="Foreground" Value="#F2F2F4" />
+            <Setter Property="BorderBrush" Value="#33FFFFFF" />
+            <Setter Property="Padding" Value="8,6" />
+        </Style>
+        <Style TargetType="Button">
+            <Setter Property="Padding" Value="14,6" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Cursor" Value="Hand" />
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,12">
+            <Border Background="#FFFF3344" CornerRadius="6" Padding="8,3" VerticalAlignment="Center">
+                <TextBlock Text="AI-Lens" Foreground="White" FontSize="12" FontWeight="SemiBold" />
+            </Border>
+            <TextBlock Text="Ayarlar"
+                       FontSize="18"
+                       FontWeight="SemiBold"
+                       Margin="12,0,0,0"
+                       VerticalAlignment="Center" />
+        </StackPanel>
+
+        <!-- API key (PasswordBox; bound via code-behind for security) -->
+        <StackPanel Grid.Row="1">
+            <Label Content="OpenAI API Key" />
+            <PasswordBox x:Name="ApiKeyBox" />
+            <TextBlock Text="sk- ile başlayan anahtar. Yerel %APPDATA%\AI-Lens\settings.json içinde plain-text olarak saklanır."
+                       Foreground="#7C7C84"
+                       FontSize="10"
+                       TextWrapping="Wrap"
+                       Margin="0,4,0,0" />
+        </StackPanel>
+
+        <!-- Model -->
+        <StackPanel Grid.Row="2">
+            <Label Content="Model" />
+            <ComboBox ItemsSource="{Binding AvailableModels}"
+                      SelectedItem="{Binding Model}"
+                      IsEditable="True" />
+        </StackPanel>
+
+        <!-- Image detail + max tokens (side-by-side) -->
+        <Grid Grid.Row="3">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="0">
+                <Label Content="Image Detail" />
+                <ComboBox ItemsSource="{Binding AvailableImageDetails}"
+                          SelectedItem="{Binding ImageDetail}" />
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+                <Label Content="Max Output Tokens" />
+                <TextBox Text="{Binding MaxOutputTokens, UpdateSourceTrigger=PropertyChanged}" />
+            </StackPanel>
+        </Grid>
+
+        <!-- Hotkey -->
+        <StackPanel Grid.Row="4">
+            <Label Content="Global Hotkey" />
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="10" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBox Grid.Column="0"
+                         x:Name="HotkeyDisplayBox"
+                         Text="{Binding HotkeyDisplay, Mode=OneWay}"
+                         IsReadOnly="True"
+                         Focusable="False" />
+                <Button Grid.Column="2"
+                        Content="Yeniden ata"
+                        Command="{Binding StartCaptureHotkeyCommand}"
+                        Background="#FF3F3F4A"
+                        Foreground="#F2F2F4" />
+            </Grid>
+            <TextBlock Text="{Binding IsCapturingHotkey, Converter={StaticResource BoolToVis}, ConverterParameter=hint}"
+                       Visibility="{Binding IsCapturingHotkey, Converter={StaticResource BoolToVis}}"
+                       Text="Yeni kombinasyon için bir tuşa bas (örn. Ctrl+Shift+Q)…"
+                       Foreground="#FFFF3344"
+                       FontSize="11"
+                       Margin="0,4,0,0" />
+        </StackPanel>
+
+        <!-- Status line (after Save / on error) -->
+        <TextBlock Grid.Row="5"
+                   Text="{Binding StatusMessage}"
+                   Margin="0,12,0,0"
+                   FontSize="11"
+                   TextWrapping="Wrap">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Setter Property="Foreground" Value="#7CD18F" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding HasError}" Value="True">
+                            <Setter Property="Foreground" Value="#FF7A85" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+
+        <!-- Action buttons -->
+        <StackPanel Grid.Row="6"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Margin="0,18,0,0">
+            <Button Content="İptal"
+                    Command="{Binding CancelCommand}"
+                    Background="Transparent"
+                    Foreground="#A8A8B0"
+                    Margin="0,0,8,0" />
+            <Button Content="Kaydet"
+                    Click="OnSaveClick"
+                    Background="#FFFF3344"
+                    Foreground="White"
+                    FontWeight="SemiBold" />
+        </StackPanel>
+    </Grid>
+</Window>

@@ -117,9 +117,9 @@ public sealed class HotkeyScreenCaptureService : IDisposable
     {
         try
         {
-            _logger.LogDebug("Hotkey fired — capturing primary screen.");
+            _logger.LogDebug("Hotkey fired — capturing virtual screen.");
 
-            var image = _capture.CapturePrimaryScreen(out var region);
+            var image = _capture.CaptureVirtualScreen(out var region);
 
             var args = new ScreenCapturedEventArgs(
                 image, region, DateTimeOffset.UtcNow);
