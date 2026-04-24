@@ -11,6 +11,15 @@
     <AssemblyName>AI-Lens</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Resources\AI-Lens.ico</ApplicationIcon>
+
+    <!--
+      Pin the supported publish RIDs so `dotnet restore` resolves the
+      win-x64 native runtime packages eagerly. Required because the
+      win-x64 publish profile sets <SelfContained>true</SelfContained>,
+      which needs RID-specific NuGet assets at restore time.
+      Add more RIDs here if/when we want to publish for arm64.
+    -->
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
   </PropertyGroup>
 
   <ItemGroup>
