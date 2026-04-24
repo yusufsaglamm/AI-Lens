@@ -82,11 +82,24 @@ ESC, sağ-tık, ya da pencerenin focus kaybetmesi (`Deactivated`) → seçim ipt
 
 ## Lokal Geliştirme
 
+### Ön Hazırlık (Git kurulu değilse)
+
+> ℹ️ **Bilgisayarında Git yüklü değilse**, aşağıdaki komutu açtığın **PowerShell** veya **Komut İstemi (CMD)** penceresine yapıştırarak Git'i tek satırda kurabilirsin (Windows 10 1709+ ve 11'de `winget` hazır gelir):
+>
+> ```powershell
+> winget install --id Git.Git -e --source winget
+> ```
+>
+> Kurulum bittikten sonra **terminali kapatıp yeniden aç** — `PATH` güncellemesinin etkili olması için bu şart. Yeni terminalde `git --version` komutu sürüm numarası dönüyorsa hazırsın.
+>
+> `winget` komutu bulunamıyorsa Microsoft Store'dan **App Installer** uygulamasını güncelle (winget bunun parçası), ya da Git'i klasik şekilde [git-scm.com/download/win](https://git-scm.com/download/win) üzerinden indirip kur.
+
 ### Gereksinimler
 
 - **Windows 10 1903+** veya **Windows 11** (WPF + Windows.Graphics.Capture için)
 - **.NET 8 SDK** ([indir](https://dotnet.microsoft.com/download/dotnet/8.0))
-- **Visual Studio 2022 17.8+** ya da **Rider 2024.1+** (WPF designer için)
+- **Git** (yukarıdaki Ön Hazırlık adımı)
+- **Visual Studio 2022 17.8+** ya da **Rider 2024.1+** (yalnızca WPF designer'ı kullanmak istersen — terminalden derlemek için gerekmez)
 
 ### Build & Çalıştır (geliştirme)
 
