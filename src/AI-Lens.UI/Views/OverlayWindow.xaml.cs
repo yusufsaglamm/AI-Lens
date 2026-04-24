@@ -6,51 +6,76 @@ using AILens.UI.ViewModels;
 namespace AILens.UI.Views;
 
 /// <summary>
-/// Code-behind is intentionally minimal: it only translates raw input events
-/// (mouse drag, key presses) into method calls on <see cref="OverlayViewModel"/>.
-/// All state and decisions live in the VM. This is the orthodox MVVM stance —
-/// pure UI input handling that contains zero business logic is acceptable in
-/// code-behind, since wrapping every <c>MouseMove</c> in an attached behavior
-/// adds more friction than it removes.
+/// Code-behind for the transparent fullscreen overlay window.
+/// All "real" logic lives in <see cref="OverlayViewModel"/>; this class only
+/// translates raw input gestures into VM method calls and observes a single
+/// VM event (<see cref="OverlayViewModel.OverlayDismissed"/>) to close itself.
+///
+/// Crucially we do NOT close the window when a selection completes — the AI
+/// result panel is rendered inside this overlay, so the window stays open
+/// until the user explicitly dismisses it (ESC / right-click / loss of focus).
 /// </summary>
 public partial class OverlayWindow : Window
 {
-    private OverlayViewModel? _vm;
+    private readonly OverlayViewModel _vm;
 
-    public OverlayWindow()
+    public OverlayWindow(OverlayViewModel vm)
     {
+        ArgumentNullException.ThrowIfNull(vm);
+        _vm = vm;
         InitializeComponent();
-        DataContextChanged += (_, _) => HookViewModel();
-    }
+        DataContext = vm;
 
-    private void HookViewModel()
-    {
-        // Detach previous VM events to avoid leaks when DataContext changes.
-        if (_vm is not null)
+        _vm.OverlayDismissed += OnOverlayDismissed;
+
+        Loaded += (_, _) =>
         {
-            _vm.SelectionCompleted -= OnSelectionCompleted;
-            _vm.SelectionCancelled -= OnSelectionCancelled;
-        }
+            // Make sure the overlay actually has keyboard focus so ESC works
+            // even if it stole focus from another foreground window.
+            Activate();
+            Focus();
+        };
 
-        _vm = DataContext as OverlayViewModel;
-        if (_vm is null) return;
-
-        _vm.SelectionCompleted += OnSelectionCompleted;
-        _vm.SelectionCancelled += OnSelectionCancelled;
+        Closed += (_, _) =>
+        {
+            _vm.OverlayDismissed -= OnOverlayDismissed;
+        };
     }
 
-    private void OnSelectionCompleted(object? sender, RegionSelectedEventArgs e)
-        => Close();
+    private void OnOverlayDismissed(object? sender, EventArgs e) => Close();
 
-    private void OnSelectionCancelled(object? sender, EventArgs e)
-        => Close();
+    // --- Mouse: rubber-band selection ----------------------------------
 
-    // ---- input handlers (pure forwarding to the VM) ---------------------
-
-    private void Window_KeyDown(object sender, KeyEventArgs e)
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
-        if (_vm is null) return;
+        base.OnMouseLeftButtonDown(e);
+        // While the result panel is visible, ignore stray clicks so the user
+        // can scroll inside it without accidentally starting a new selection.
+        if (_vm.IsResultVisible) return;
 
+        CaptureMouse();
+        _vm.BeginSelection(e.GetPosition(this));
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (_vm.IsSelecting)
+            _vm.UpdateSelection(e.GetPosition(this));
+    }
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonUp(e);
+        if (IsMouseCaptured) ReleaseMouseCapture();
+        _vm.CompleteSelection();
+    }
+
+    // --- Keyboard / right-click / focus loss --------------------------
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
         if (e.Key == Key.Escape)
         {
             _vm.Cancel();
@@ -58,39 +83,20 @@ public partial class OverlayWindow : Window
         }
     }
 
-    private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
     {
-        if (_vm is null) return;
-        CaptureMouse();
-        _vm.BeginSelection(e.GetPosition(RootGrid));
-    }
-
-    private void Window_MouseMove(object sender, MouseEventArgs e)
-    {
-        if (_vm is null) return;
-        if (e.LeftButton != MouseButtonState.Pressed) return;
-        _vm.UpdateSelection(e.GetPosition(RootGrid));
-    }
-
-    private void Window_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-    {
-        if (_vm is null) return;
-        ReleaseMouseCapture();
-        _vm.CompleteSelection();
-    }
-
-    private void Window_MouseRightButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (_vm is null) return;
-        // Right-click is a quick-cancel without reaching for ESC.
+        base.OnMouseRightButtonDown(e);
         _vm.Cancel();
         e.Handled = true;
     }
 
-    private void Window_Deactivated(object? sender, EventArgs e)
+    protected override void OnDeactivated(EventArgs e)
     {
-        // If the user clicks away (e.g. Win+D, Alt+Tab), treat it as cancel —
-        // the overlay would otherwise linger invisibly on top of other windows.
-        _vm?.Cancel();
+        base.OnDeactivated(e);
+        // If a result is currently shown, don't auto-dismiss on deactivation —
+        // the user might have alt-tabbed to copy the answer. Only close if no
+        // selection has been made yet.
+        if (!_vm.IsResultVisible)
+            _vm.Cancel();
     }
 }

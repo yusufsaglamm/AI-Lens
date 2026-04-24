@@ -1,5 +1,11 @@
 using System;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Threading;
 using AILens.Core;
+using AILens.Core.Abstractions;
 using AILens.Core.Capture;
 using AILens.Core.Hotkeys;
 using AILens.UI.Services;
@@ -11,143 +17,235 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace AILens.UI.ViewModels;
 
 /// <summary>
-/// Application-level orchestrator. Sits between
-/// <see cref="HotkeyScreenCaptureService"/> (Core) and the UI:
-/// when the global hotkey fires and a screenshot arrives via
-/// <see cref="HotkeyScreenCaptureService.ScreenCaptured"/>, this VM asks
-/// <see cref="IOverlayPresenter"/> to show the overlay window.
-/// It also exposes commands for starting/stopping the hotkey listener and
-/// for triggering a capture manually (e.g. from a tray-icon menu).
+/// Top-level orchestrator. Subscribes to <see cref="HotkeyScreenCaptureService"/>
+/// events, asks the <see cref="IOverlayPresenter"/> to show the overlay,
+/// then — when the user finishes a selection — crops the screenshot and
+/// hands it to <see cref="IVisionService"/>. The AI's response is pushed back
+/// into the active <see cref="OverlayViewModel"/> so the result panel renders.
 /// </summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
     private readonly HotkeyScreenCaptureService _coordinator;
-    private readonly IOverlayPresenter _overlayPresenter;
+    private readonly IOverlayPresenter _presenter;
+    private readonly IVisionService _visionService;
     private readonly ILogger<MainWindowViewModel> _logger;
+
+    private CancellationTokenSource? _activeAnalysis;
     private bool _disposed;
 
-    [ObservableProperty]
-    private bool _isListening;
-
-    [ObservableProperty]
-    private string _statusText = "Hazır.";
-
-    [ObservableProperty]
-    private string _hotkeyDisplay = HotkeyDefinition.AltSpace.ToString();
-
-    [ObservableProperty]
-    private DateTimeOffset? _lastCaptureAt;
-
-    [ObservableProperty]
-    private string? _lastError;
+    [ObservableProperty] private bool _isListening;
+    [ObservableProperty] private string _statusText = "Hazır.";
+    [ObservableProperty] private string _hotkeyDisplay = "Alt+Space";
+    [ObservableProperty] private DateTimeOffset? _lastCaptureAt;
+    [ObservableProperty] private string? _lastError;
 
     public MainWindowViewModel(
         HotkeyScreenCaptureService coordinator,
-        IOverlayPresenter overlayPresenter,
+        IOverlayPresenter presenter,
+        IVisionService visionService,
         ILogger<MainWindowViewModel>? logger = null)
     {
         _coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
-        _overlayPresenter = overlayPresenter ?? throw new ArgumentNullException(nameof(overlayPresenter));
+        _presenter = presenter ?? throw new ArgumentNullException(nameof(presenter));
+        _visionService = visionService ?? throw new ArgumentNullException(nameof(visionService));
         _logger = logger ?? NullLogger<MainWindowViewModel>.Instance;
 
-        // Subscribe immediately — we want to be listening before Start() is called
-        // so the very first hotkey press is handled.
         _coordinator.ScreenCaptured += OnScreenCaptured;
         _coordinator.CaptureFailed += OnCaptureFailed;
     }
 
-    /// <summary>Registers the global hotkey and starts listening.</summary>
+    // ---- Hotkey lifecycle commands ------------------------------------
+
     [RelayCommand]
     public void StartListening()
     {
-        if (IsListening) return;
         try
         {
             _coordinator.Start();
-            HotkeyDisplay = _coordinator.CurrentHotkey?.ToString() ?? HotkeyDisplay;
             IsListening = true;
-            StatusText = $"Dinleniyor: {HotkeyDisplay}";
             LastError = null;
-            _logger.LogInformation("Hotkey listener started ({Hotkey}).", HotkeyDisplay);
+            StatusText = $"{HotkeyDisplay} dinleniyor.";
         }
         catch (Exception ex)
         {
+            IsListening = false;
             LastError = ex.Message;
-            StatusText = "Hotkey kaydedilemedi.";
+            StatusText = "Hotkey kaydı başarısız.";
             _logger.LogError(ex, "Failed to start hotkey listener.");
         }
     }
 
-    /// <summary>Unregisters the hotkey.</summary>
     [RelayCommand]
     public void StopListening()
     {
-        if (!IsListening) return;
-        _coordinator.Stop();
-        IsListening = false;
-        StatusText = "Durduruldu.";
-        _logger.LogInformation("Hotkey listener stopped.");
+        try
+        {
+            _coordinator.Stop();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Stop listener raised.");
+        }
+        finally
+        {
+            IsListening = false;
+            StatusText = "Durduruldu.";
+        }
     }
 
-    /// <summary>Replaces the hotkey while running. Wired to the Settings UI.</summary>
     [RelayCommand]
     public void ChangeHotkey(HotkeyDefinition hotkey)
     {
-        ArgumentNullException.ThrowIfNull(hotkey);
         try
         {
             _coordinator.ChangeHotkey(hotkey);
-            HotkeyDisplay = hotkey.ToString();
-            IsListening = true;
-            StatusText = $"Dinleniyor: {HotkeyDisplay}";
+            HotkeyDisplay = $"{hotkey.Modifiers}+{hotkey.Key}".Replace(", ", "+");
+            StatusText = $"{HotkeyDisplay} dinleniyor.";
             LastError = null;
         }
         catch (Exception ex)
         {
             LastError = ex.Message;
-            _logger.LogError(ex, "Failed to change hotkey to {Hotkey}.", hotkey);
+            StatusText = "Hotkey değiştirilemedi.";
+            _logger.LogError(ex, "ChangeHotkey failed.");
         }
     }
 
-    /// <summary>Manual trigger — equivalent to pressing the hotkey.</summary>
+    /// <summary>Manual capture trigger — useful for tray-menu "capture now".</summary>
     [RelayCommand]
     public void TriggerCaptureNow() => _coordinator.TriggerCapture();
 
-    // ---- Core event handlers --------------------------------------------
+    // ---- Capture → Overlay → AI flow ---------------------------------
 
     private void OnScreenCaptured(object? sender, ScreenCapturedEventArgs e)
     {
-        _logger.LogDebug("Screen captured ({Region}) — opening overlay.", e.Region);
         LastCaptureAt = e.CapturedAt;
-        StatusText = $"Yakalandı: {e.Region.Width}x{e.Region.Height}";
+        LastError = null;
 
-        // Presenter marshals onto the UI thread itself; no Dispatcher.Invoke here.
-        var vm = _overlayPresenter.ShowFor(e.Image, e.Region);
+        // The overlay is shown synchronously on the UI thread; the presenter
+        // handles the dispatcher marshalling internally.
+        var vm = _presenter.ShowFor(e.Image, e.Region);
 
-        // Bridge selection completion back into the app — for now we just log,
-        // but later this is where we'd hand the cropped region to the AI layer.
-        vm.SelectionCompleted += (_, args) =>
+        // Wire selection→AI. Subscribe just for this overlay instance so the
+        // singleton presenter doesn't keep handlers alive across captures.
+        EventHandler<RegionSelectedEventArgs>? handler = null;
+        handler = async (_, args) =>
         {
-            _logger.LogInformation(
-                "Region selected: window={Window}, source={Source}.",
-                args.WindowSelection, args.SourceRegion);
-            StatusText = $"Seçildi: {args.WindowSelection.Width:F0}x{args.WindowSelection.Height:F0}";
-            // Next step (AI-Lens.AI): send the cropped image to IVisionService.
+            vm.SelectionCompleted -= handler!;
+            await AnalyzeSelectionAsync(vm, e.Image, args).ConfigureAwait(false);
         };
+        vm.SelectionCompleted += handler;
     }
 
     private void OnCaptureFailed(object? sender, ScreenCaptureFailedEventArgs e)
     {
         LastError = e.Exception.Message;
         StatusText = "Yakalama başarısız.";
-        _logger.LogWarning(e.Exception, "Screen capture failed.");
+        _logger.LogError(e.Exception, "Screen capture failed.");
     }
+
+    /// <summary>
+    /// Crops the screenshot to the user's selection, encodes it as PNG and
+    /// calls the vision service. Result is pushed back into the same
+    /// <see cref="OverlayViewModel"/> so the result panel renders inline.
+    /// </summary>
+    private async Task AnalyzeSelectionAsync(
+        OverlayViewModel vm,
+        System.Windows.Media.Imaging.BitmapSource fullImage,
+        RegionSelectedEventArgs args)
+    {
+        // Cancel any in-flight analysis from a previous capture.
+        _activeAnalysis?.Cancel();
+        _activeAnalysis = new CancellationTokenSource();
+        var ct = _activeAnalysis.Token;
+
+        // The overlay window is the dispatcher we want to marshal back onto.
+        var dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
+        var windowSize = ResolveWindowSize(args.WindowSelection);
+
+        // Show the "analyzing…" state immediately so the user gets feedback.
+        await dispatcher.InvokeAsync(() => vm.ShowAnalyzing(windowSize));
+
+        try
+        {
+            // 1. Map window-DIP selection → source-pixel selection.
+            var pixelRegion = args.WindowSelection.ToSourcePixels(windowSize, args.SourceRegion);
+
+            // 2. Crop + encode (must happen on UI thread because BitmapSource
+            //    operations require dispatcher affinity for non-frozen sources;
+            //    our source IS frozen so background thread would also be safe,
+            //    but we marshal for consistency with WPF best practices).
+            byte[] pngBytes = await dispatcher.InvokeAsync(
+                () => ImageCropper.CropAndEncodePng(fullImage, pixelRegion));
+
+            // 3. Call the AI service off the UI thread.
+            var result = await _visionService
+                .AnalyzeAsync(VisionRequest.ForImage(pngBytes), ct)
+                .ConfigureAwait(false);
+
+            ct.ThrowIfCancellationRequested();
+
+            // 4. Push the answer back to the VM on the UI thread.
+            await dispatcher.InvokeAsync(() => vm.ShowResult(result.Text, windowSize));
+
+            StatusText = $"Yanıt alındı ({result.Model}, {result.OutputTokens ?? 0} token).";
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.LogInformation("Analysis cancelled.");
+        }
+        catch (HttpRequestException ex)
+        {
+            _logger.LogError(ex, "Vision API call failed.");
+            await dispatcher.InvokeAsync(() => vm.ShowError(
+                $"AI çağrısı başarısız: {ex.Message}", windowSize));
+            LastError = ex.Message;
+            StatusText = "AI çağrısı başarısız.";
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Unexpected error analysing selection.");
+            await dispatcher.InvokeAsync(() => vm.ShowError(
+                $"Beklenmeyen hata: {ex.Message}", windowSize));
+            LastError = ex.Message;
+            StatusText = "Hata oluştu.";
+        }
+    }
+
+    /// <summary>
+    /// Resolves the active overlay window's render size so we can map
+    /// window-DIP selections to source pixels and position the result panel.
+    /// Falls back to the primary screen's working area if no window is active.
+    /// </summary>
+    private static Size ResolveWindowSize(Rect windowSelection)
+    {
+        if (Application.Current?.Windows is { } windows)
+        {
+            foreach (Window w in windows)
+            {
+                if (w.IsActive && w.ActualWidth > 0 && w.ActualHeight > 0)
+                    return new Size(w.ActualWidth, w.ActualHeight);
+            }
+        }
+
+        // Fallback: assume the selection itself was within a primary-monitor-sized
+        // window. Better than zero (which would zero-out pixel mapping).
+        return new Size(
+            Math.Max(SystemParameters.PrimaryScreenWidth, windowSelection.Right),
+            Math.Max(SystemParameters.PrimaryScreenHeight, windowSelection.Bottom));
+    }
+
+    // ---- Cleanup ------------------------------------------------------
 
     public void Dispose()
     {
         if (_disposed) return;
+        _disposed = true;
+
         _coordinator.ScreenCaptured -= OnScreenCaptured;
         _coordinator.CaptureFailed -= OnCaptureFailed;
-        _disposed = true;
+
+        _activeAnalysis?.Cancel();
+        _activeAnalysis?.Dispose();
     }
 }

@@ -15,14 +15,10 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Concrete AI provider packages will be added in the next iteration:
-           - OpenAI (official)
-           - Google.Cloud.Vision.V1
-           - Microsoft.Extensions.Http + Polly for resilience
-         For now this project only declares the namespace skeleton so the
-         solution builds and the DI shape is set. -->
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.2" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.2" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="8.0.0" />
   </ItemGroup>
 
 </Project>

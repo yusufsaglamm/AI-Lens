@@ -1,9 +1,12 @@
 using System;
+using System.Reflection;
 using System.Windows;
+using AILens.AI.Extensions;
 using AILens.Core;
 using AILens.Core.Extensions;
 using AILens.UI.Services;
 using AILens.UI.ViewModels;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -31,24 +34,39 @@ public partial class App : Application
 
         // 2. Build the host (DI + Logging + Configuration).
         _host = Host.CreateDefaultBuilder()
+            .ConfigureAppConfiguration((ctx, config) =>
+            {
+                // appsettings.json is copied next to the exe (CopyToOutputDirectory).
+                config.SetBasePath(AppContext.BaseDirectory);
+                config.AddJsonFile("appsettings.json", optional: false, reloadOnChange: true);
+                config.AddJsonFile($"appsettings.{ctx.HostingEnvironment.EnvironmentName}.json",
+                    optional: true, reloadOnChange: true);
+                config.AddEnvironmentVariables();
+
+                // In Debug builds also pick up dotnet user-secrets so the
+                // developer's API key never lands in source control.
+#if DEBUG
+                config.AddUserSecrets(Assembly.GetExecutingAssembly(), optional: true);
+#endif
+            })
             .ConfigureLogging(logging =>
             {
                 logging.SetMinimumLevel(LogLevel.Information);
                 logging.AddDebug();
             })
-            .ConfigureServices(services =>
+            .ConfigureServices((ctx, services) =>
             {
                 // AI-Lens.Core: hotkey + capture + coordinator (singletons).
                 services.AddAiLensCore();
+
+                // AI-Lens.AI: OpenAI Vision client (HttpClient + IVisionService).
+                services.AddOpenAiVision(ctx.Configuration);
 
                 // AI-Lens.UI: presenter is a singleton (only one overlay at a time);
                 // OverlayViewModel is transient so each capture gets a fresh VM.
                 services.AddSingleton<IOverlayPresenter, OverlayPresenter>();
                 services.AddTransient<OverlayViewModel>();
                 services.AddSingleton<MainWindowViewModel>();
-
-                // AI-Lens.AI registrations would slot in here later, e.g.:
-                //   services.AddOpenAiVision(opts => Configuration.Bind("OpenAI", opts));
             })
             .Build();
 

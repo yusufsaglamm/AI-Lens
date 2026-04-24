@@ -1,6 +1,5 @@
 using System;
 using System.Windows;
-using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using AILens.Core.Capture;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -9,49 +8,87 @@ using CommunityToolkit.Mvvm.Input;
 namespace AILens.UI.ViewModels;
 
 /// <summary>
-/// View model for <c>OverlayWindow</c>. Owns the captured screenshot and the
-/// rubber-band selection state. The View pushes raw mouse coordinates here
-/// through <see cref="BeginSelection"/>, <see cref="UpdateSelection"/> and
-/// <see cref="CompleteSelection"/>; the VM normalises them and decides when
-/// the overlay should close by raising <see cref="SelectionCompleted"/> or
-/// <see cref="SelectionCancelled"/>.
+/// View model for <c>OverlayWindow</c>. Owns three concerns:
+/// <list type="bullet">
+///   <item>The captured screenshot rendered as the overlay's background.</item>
+///   <item>The rubber-band selection state (driven by raw mouse events the
+///         View pushes through <see cref="BeginSelection"/> /
+///         <see cref="UpdateSelection"/> / <see cref="CompleteSelection"/>).</item>
+///   <item>The AI result panel — displayed inline next to the selection
+///         once <see cref="ShowResult"/> or <see cref="ShowAnalyzing"/> is called.</item>
+/// </list>
+/// The View is event-driven: it reacts to <see cref="SelectionCompleted"/>
+/// (to kick off the AI call) and <see cref="OverlayDismissed"/> (to close the window).
 /// </summary>
 public sealed partial class OverlayViewModel : ObservableObject
 {
-    /// <summary>The full screenshot shown as the overlay's background.</summary>
-    [ObservableProperty]
-    private BitmapSource? _capturedImage;
+    // ---- Background screenshot -----------------------------------------
 
-    /// <summary>Source-space bounds of <see cref="CapturedImage"/> (physical pixels).</summary>
-    [ObservableProperty]
-    private ScreenRegion _sourceRegion;
+    [ObservableProperty] private BitmapSource? _capturedImage;
+    [ObservableProperty] private ScreenRegion _sourceRegion;
+
+    // ---- Selection rubber-band -----------------------------------------
+
+    [ObservableProperty] private bool _isSelecting;
+    [ObservableProperty] private double _selectionX;
+    [ObservableProperty] private double _selectionY;
+    [ObservableProperty] private double _selectionWidth;
+    [ObservableProperty] private double _selectionHeight;
+
+    // ---- Result panel --------------------------------------------------
+
+    [ObservableProperty] private bool _isResultVisible;
+    [ObservableProperty] private bool _isAnalyzing;
+    [ObservableProperty] private string _resultText = string.Empty;
+    [ObservableProperty] private string? _resultErrorText;
+    [ObservableProperty] private double _resultPanelX;
+    [ObservableProperty] private double _resultPanelY;
 
     [ObservableProperty]
-    private bool _isSelecting;
+    private string _hintText = "Bir alan seçmek için sürükle  •  ESC: kapat";
 
-    [ObservableProperty]
-    private double _selectionX;
+    /// <summary>Header label shown above the result text — "AI analiz ediyor…" while
+    /// awaiting and "Yanıt" once a final result has arrived.</summary>
+    public string HeaderStateText =>
+        IsAnalyzing ? "AI analiz ediyor…" :
+        IsResultVisible ? "Yanıt" :
+        string.Empty;
 
-    [ObservableProperty]
-    private double _selectionY;
+    /// <summary>True iff <see cref="ResultText"/> has content to render.</summary>
+    public bool HasResultText => !string.IsNullOrEmpty(ResultText);
 
-    [ObservableProperty]
-    private double _selectionWidth;
+    /// <summary>True iff <see cref="ResultErrorText"/> has content to render.</summary>
+    public bool HasResultError => !string.IsNullOrEmpty(ResultErrorText);
 
-    [ObservableProperty]
-    private double _selectionHeight;
+    partial void OnResultTextChanged(string value)
+        => OnPropertyChanged(nameof(HasResultText));
 
-    /// <summary>User-facing hint shown at the top of the overlay.</summary>
-    [ObservableProperty]
-    private string _hintText = "Bir alan seçmek için sürükle  •  ESC: iptal";
+    partial void OnResultErrorTextChanged(string? value)
+        => OnPropertyChanged(nameof(HasResultError));
+
+    partial void OnIsAnalyzingChanged(bool value)
+        => OnPropertyChanged(nameof(HeaderStateText));
+
+    partial void OnIsResultVisibleChanged(bool value)
+        => OnPropertyChanged(nameof(HeaderStateText));
 
     private Point _selectionStart;
 
-    /// <summary>Raised when the user finishes a selection (mouse-up after drag).</summary>
+    /// <summary>
+    /// Raised when the user finishes a selection (mouse-up after a meaningful drag).
+    /// The orchestrator (<see cref="MainWindowViewModel"/>) listens for this to
+    /// crop the image and call the vision service. The overlay does NOT close
+    /// at this point — it stays open to display the result.
+    /// </summary>
     public event EventHandler<RegionSelectedEventArgs>? SelectionCompleted;
 
-    /// <summary>Raised when the user dismisses the overlay (ESC or right-click).</summary>
-    public event EventHandler? SelectionCancelled;
+    /// <summary>
+    /// Raised when the overlay should be dismissed (ESC, right-click, or
+    /// after the user explicitly closes the result panel).
+    /// </summary>
+    public event EventHandler? OverlayDismissed;
+
+    // ---- Lifecycle -----------------------------------------------------
 
     /// <summary>
     /// Initialises the VM with the screenshot to show and the source bounds
@@ -67,11 +104,17 @@ public sealed partial class OverlayViewModel : ObservableObject
         CapturedImage = image;
         SourceRegion = sourceRegion;
         ResetSelection();
+        ResetResult();
     }
+
+    // ---- Selection input handling --------------------------------------
 
     /// <summary>Begin a rubber-band drag at the given window-space point.</summary>
     public void BeginSelection(Point start)
     {
+        // Starting a new selection clears any previous result.
+        ResetResult();
+
         _selectionStart = start;
         SelectionX = start.X;
         SelectionY = start.Y;
@@ -112,13 +155,54 @@ public sealed partial class OverlayViewModel : ObservableObject
         SelectionCompleted?.Invoke(this, new RegionSelectedEventArgs(windowRect, SourceRegion));
     }
 
-    /// <summary>Bound to ESC / right-click — discards the overlay.</summary>
+    /// <summary>Bound to ESC / right-click — dismisses the overlay.</summary>
     [RelayCommand]
     public void Cancel()
     {
         ResetSelection();
-        SelectionCancelled?.Invoke(this, EventArgs.Empty);
+        ResetResult();
+        OverlayDismissed?.Invoke(this, EventArgs.Empty);
     }
+
+    // ---- Result panel API (driven by orchestrator) ---------------------
+
+    /// <summary>
+    /// Switch the result panel into "analyzing…" state next to the current
+    /// selection. <paramref name="windowSize"/> is needed to position the
+    /// panel without it overflowing the screen edge.
+    /// </summary>
+    public void ShowAnalyzing(Size windowSize, string analyzingText = "AI analiz ediyor…")
+    {
+        ResultText = analyzingText;
+        ResultErrorText = null;
+        IsAnalyzing = true;
+        IsResultVisible = true;
+        UpdateResultPanelPosition(windowSize);
+    }
+
+    /// <summary>Show the AI's textual answer next to the selection.</summary>
+    public void ShowResult(string text, Size windowSize)
+    {
+        ResultText = string.IsNullOrWhiteSpace(text)
+            ? "(AI boş bir yanıt döndürdü.)"
+            : text.Trim();
+        ResultErrorText = null;
+        IsAnalyzing = false;
+        IsResultVisible = true;
+        UpdateResultPanelPosition(windowSize);
+    }
+
+    /// <summary>Show an error message in the result panel (red).</summary>
+    public void ShowError(string message, Size windowSize)
+    {
+        ResultText = string.Empty;
+        ResultErrorText = message;
+        IsAnalyzing = false;
+        IsResultVisible = true;
+        UpdateResultPanelPosition(windowSize);
+    }
+
+    // ---- Internals -----------------------------------------------------
 
     private void ResetSelection()
     {
@@ -126,13 +210,52 @@ public sealed partial class OverlayViewModel : ObservableObject
         SelectionX = SelectionY = SelectionWidth = SelectionHeight = 0;
         _selectionStart = default;
     }
+
+    private void ResetResult()
+    {
+        IsResultVisible = false;
+        IsAnalyzing = false;
+        ResultText = string.Empty;
+        ResultErrorText = null;
+    }
+
+    /// <summary>
+    /// Places the result panel just to the right of the current selection,
+    /// flipping to the left side if the screen edge would be crossed.
+    /// Vertically aligned with the selection's top edge but clamped to the
+    /// visible window. Panel width / height are read from constants so the
+    /// VM doesn't need to know the actual control dimensions.
+    /// </summary>
+    private void UpdateResultPanelPosition(Size windowSize)
+    {
+        const double PanelWidth = 360;
+        const double PanelHeight = 220;
+        const double Gap = 12;
+
+        // Try to the right of the selection.
+        var x = SelectionX + SelectionWidth + Gap;
+        if (x + PanelWidth > windowSize.Width)
+        {
+            // No room on the right — flip to the left.
+            x = SelectionX - PanelWidth - Gap;
+        }
+
+        // If still off-screen (very narrow viewport), clamp to a margin.
+        x = Math.Clamp(x, 16, Math.Max(16, windowSize.Width - PanelWidth - 16));
+
+        var y = SelectionY;
+        y = Math.Clamp(y, 16, Math.Max(16, windowSize.Height - PanelHeight - 16));
+
+        ResultPanelX = x;
+        ResultPanelY = y;
+    }
 }
 
 /// <summary>
 /// Payload of <see cref="OverlayViewModel.SelectionCompleted"/>.
 /// Carries the user's selection in window (DIP) coordinates plus the source
 /// region of the underlying screenshot, so consumers can map back to pixels
-/// (e.g. <c>imageX = windowX * (sourceRegion.Width / windowWidth)</c>).
+/// with <see cref="SelectionMappingExtensions.ToSourcePixels"/>.
 /// </summary>
 public sealed class RegionSelectedEventArgs : EventArgs
 {
@@ -148,8 +271,9 @@ public sealed class RegionSelectedEventArgs : EventArgs
 
 /// <summary>
 /// Maps a selection in window-space (DIPs) to source-image pixel space.
-/// Lives here (not on <c>RegionSelectedEventArgs</c>) because the mapping
-/// needs the View's <c>ActualWidth/ActualHeight</c>, which only the View knows.
+/// Lives here (not on <see cref="RegionSelectedEventArgs"/>) because the
+/// mapping needs the View's <c>ActualWidth/ActualHeight</c>, which only the
+/// View knows.
 /// </summary>
 public static class SelectionMappingExtensions
 {

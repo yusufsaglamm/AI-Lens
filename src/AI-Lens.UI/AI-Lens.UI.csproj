@@ -14,15 +14,20 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AI-Lens.Core\AI-Lens.Core.csproj" />
-    <!-- AI-Lens.AI reference will be added in a later iteration once a
-         concrete IVisionService implementation lands. The project exists
-         in the solution as a placeholder. -->
+    <ProjectReference Include="..\AI-Lens.AI\AI-Lens.AI.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.3.2" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" Version="8.0.1" />
     <PackageReference Include="Hardcodet.NotifyIcon.Wpf" Version="2.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="appsettings.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
 </Project>
