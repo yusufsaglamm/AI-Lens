@@ -302,13 +302,26 @@ public sealed class RegionSelectedEventArgs : EventArgs
 }
 
 /// <summary>
-/// Maps a selection in window-space (DIPs) to source-image pixel space.
+/// Maps a selection in window-space (DIPs) to <em>bitmap-relative</em>
+/// pixel coordinates (i.e. 0-based against the captured screenshot).
 /// Lives here (not on <see cref="RegionSelectedEventArgs"/>) because the
 /// mapping needs the View's <c>ActualWidth/ActualHeight</c>, which only the
 /// View knows.
 /// </summary>
 public static class SelectionMappingExtensions
 {
+    /// <summary>
+    /// Converts a window-DIP selection into bitmap-relative pixel coordinates
+    /// suitable for <see cref="AILens.Core.Capture.ImageCropper.Crop"/>.
+    /// <para>
+    /// The captured bitmap's pixel <c>(0,0)</c> always corresponds to the
+    /// top-left of the virtual screen — even when
+    /// <see cref="ScreenRegion.X"/> / <see cref="ScreenRegion.Y"/> are
+    /// negative (e.g. a secondary monitor positioned to the left of the
+    /// primary). So we deliberately do <strong>not</strong> add the
+    /// virtual-screen origin here; the result is what the cropper expects.
+    /// </para>
+    /// </summary>
     public static ScreenRegion ToSourcePixels(
         this Rect windowSelection,
         Size windowSize,
@@ -321,8 +334,8 @@ public static class SelectionMappingExtensions
         var sy = sourceRegion.Height / windowSize.Height;
 
         return new ScreenRegion(
-            X: (int)Math.Round(windowSelection.X * sx) + sourceRegion.X,
-            Y: (int)Math.Round(windowSelection.Y * sy) + sourceRegion.Y,
+            X: (int)Math.Round(windowSelection.X * sx),
+            Y: (int)Math.Round(windowSelection.Y * sy),
             Width: (int)Math.Round(windowSelection.Width * sx),
             Height: (int)Math.Round(windowSelection.Height * sy));
     }
