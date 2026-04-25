@@ -54,7 +54,9 @@ public partial class App : Application
 
         // 1. Per-Monitor DPI Awareness V2 — set BEFORE any window or capture
         //    so HiDPI / multi-monitor setups don't produce blurry shots.
-        ServiceCollectionExtensions.EnablePerMonitorDpiAwareness();
+        //    Fully qualified because both AILens.Core.Extensions and
+        //    AILens.AI.Extensions expose a ServiceCollectionExtensions class.
+        AILens.Core.Extensions.ServiceCollectionExtensions.EnablePerMonitorDpiAwareness();
 
         // 2. Build the host (DI + Logging + Configuration).
         var userSettings = new UserSettingsService();
