@@ -183,15 +183,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         var vm = _presenter.ShowFor(e.Image, e.Region);
 
-        // Wire selection→AI. Subscribe just for this overlay instance so the
-        // singleton presenter doesn't keep handlers alive across captures.
-        EventHandler<RegionSelectedEventArgs>? handler = null;
+        // Wire action-chosen → AI. Subscribe just for this overlay instance
+        // so the singleton presenter doesn't keep handlers alive across
+        // captures. The user only triggers this after picking one of the
+        // four buttons on the floating action menu.
+        EventHandler<ActionChosenEventArgs>? handler = null;
         handler = async (_, args) =>
         {
-            vm.SelectionCompleted -= handler!;
+            vm.ActionChosen -= handler!;
             await AnalyzeSelectionAsync(vm, e.Image, args).ConfigureAwait(false);
         };
-        vm.SelectionCompleted += handler;
+        vm.ActionChosen += handler;
     }
 
     private void OnCaptureFailed(object? sender, ScreenCaptureFailedEventArgs e)
@@ -203,13 +205,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// Crops the screenshot to the user's selection, encodes it as PNG and
-    /// calls the vision service. Result is pushed back into the same
-    /// <see cref="OverlayViewModel"/> so the result panel renders inline.
+    /// calls the vision service with prompts driven by the chosen
+    /// <see cref="OverlayAction"/>. The result is pushed back into the same
+    /// <see cref="OverlayViewModel"/>: the regular AI flow shows the answer
+    /// in the result panel; <see cref="OverlayAction.CopyAsText"/> additionally
+    /// writes the OCR'd text to the system clipboard before showing a
+    /// confirmation panel.
     /// </summary>
     private async Task AnalyzeSelectionAsync(
         OverlayViewModel vm,
         System.Windows.Media.Imaging.BitmapSource fullImage,
-        RegionSelectedEventArgs args)
+        ActionChosenEventArgs args)
     {
         // Cancel any in-flight analysis from a previous capture.
         _activeAnalysis?.Cancel();
@@ -218,8 +224,10 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
         var dispatcher = Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher;
         var windowSize = ResolveWindowSize(args.WindowSelection);
+        var headerLabel = ActionPrompts.LabelOf(args.Action);
 
-        await dispatcher.InvokeAsync(() => vm.ShowAnalyzing(windowSize));
+        await dispatcher.InvokeAsync(
+            () => vm.ShowAnalyzing(windowSize, $"{headerLabel} • analiz ediliyor…"));
 
         try
         {
@@ -231,16 +239,33 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             byte[] pngBytes = await dispatcher.InvokeAsync(
                 () => ImageCropper.CropAndEncodePng(fullImage, pixelRegion));
 
-            // 3. Call the AI service off the UI thread.
+            // 3. Call the AI service off the UI thread, with action-driven
+            //    system + user prompts (see ActionPrompts.For).
             var result = await _visionService
-                .AnalyzeAsync(VisionRequest.ForImage(pngBytes), ct)
+                .AnalyzeAsync(VisionRequest.ForAction(pngBytes, args.Action), ct)
                 .ConfigureAwait(false);
 
             ct.ThrowIfCancellationRequested();
 
-            await dispatcher.InvokeAsync(() => vm.ShowResult(result.Text, windowSize));
+            // 4. Render. CopyAsText writes the verbatim OCR output to the
+            //    system clipboard so the user can paste it elsewhere; the
+            //    panel still renders so they can sanity-check what was
+            //    captured.
+            if (args.Action == OverlayAction.CopyAsText)
+            {
+                await dispatcher.InvokeAsync(() =>
+                {
+                    TryCopyToClipboard(result.Text);
+                    vm.ShowCopiedAsText(result.Text, windowSize);
+                });
+            }
+            else
+            {
+                await dispatcher.InvokeAsync(
+                    () => vm.ShowResult(result.Text, windowSize, headerLabel));
+            }
 
-            StatusText = $"Yanıt alındı ({result.Model}, {result.OutputTokens ?? 0} token).";
+            StatusText = $"{headerLabel}: {result.Model}, {result.OutputTokens ?? 0} token.";
         }
         catch (OperationCanceledException)
         {
@@ -261,6 +286,26 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
                 $"Beklenmeyen hata: {ex.Message}", windowSize));
             LastError = ex.Message;
             StatusText = "Hata oluştu.";
+        }
+    }
+
+    /// <summary>
+    /// Writes <paramref name="text"/> to the Windows clipboard, swallowing
+    /// the COM exceptions Clipboard.SetText is known to throw under remote-
+    /// desktop / locked sessions. Surface failures via <see cref="LastError"/>
+    /// rather than crashing the dispatcher.
+    /// </summary>
+    private void TryCopyToClipboard(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        try
+        {
+            System.Windows.Clipboard.SetText(text);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Clipboard.SetText failed during CopyAsText.");
+            LastError = $"Panoya yazılamadı: {ex.Message}";
         }
     }
 

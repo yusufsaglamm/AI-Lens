@@ -74,12 +74,18 @@ public sealed class GeminiVisionService : IVisionService
         var userPrompt = string.IsNullOrWhiteSpace(request.UserPrompt)
             ? PromptTemplates.DefaultUserPrompt
             : request.UserPrompt!;
+        // Honour per-action system prompt overrides (set by ActionPrompts.For).
+        // Falling back to the generic AI-Lens system prompt keeps every
+        // existing call site that doesn't pick an OverlayAction working.
+        var systemPrompt = string.IsNullOrWhiteSpace(request.SystemPromptOverride)
+            ? PromptTemplates.SystemPrompt
+            : request.SystemPromptOverride!;
 
         var payload = new GenerateContentRequest
         {
             SystemInstruction = new Dtos.Content
             {
-                Parts = new[] { Part.Of(PromptTemplates.SystemPrompt) },
+                Parts = new[] { Part.Of(systemPrompt) },
             },
             Contents = new[]
             {
