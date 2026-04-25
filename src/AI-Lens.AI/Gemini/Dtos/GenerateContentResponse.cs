@@ -27,7 +27,7 @@ internal sealed class GenerateContentResponse
 internal sealed class Candidate
 {
     [JsonPropertyName("content")]
-    public Content? Content { get; init; }
+    public ResponseContent? Content { get; init; }
 
     /// <summary>One of <c>STOP</c>, <c>MAX_TOKENS</c>, <c>SAFETY</c>, <c>RECITATION</c>, <c>OTHER</c>.</summary>
     [JsonPropertyName("finishReason")]
@@ -37,16 +37,23 @@ internal sealed class Candidate
     public int Index { get; init; }
 }
 
-internal sealed class Content
+/// <summary>
+/// Response-side mirror of <c>Content</c>. Lives as a separate type
+/// because the request DTO already owns the <c>Content</c> name in the
+/// same namespace, and Gemini returns a slightly different shape on the
+/// way back (text-only parts, no inline image).
+/// </summary>
+internal sealed class ResponseContent
 {
     [JsonPropertyName("role")]
     public string? Role { get; init; }
 
     [JsonPropertyName("parts")]
-    public IReadOnlyList<Part>? Parts { get; init; }
+    public IReadOnlyList<ResponsePart>? Parts { get; init; }
 }
 
-internal sealed class Part
+/// <summary>Response-side mirror of <c>Part</c> — text only.</summary>
+internal sealed class ResponsePart
 {
     [JsonPropertyName("text")]
     public string? Text { get; init; }
