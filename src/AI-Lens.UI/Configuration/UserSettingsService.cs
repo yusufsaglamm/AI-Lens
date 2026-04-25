@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using AILens.AI.OpenAI;
+using AILens.AI.Gemini;
 using AILens.Core.Hotkeys;
 
 namespace AILens.UI.Configuration;
@@ -96,23 +96,23 @@ public sealed class UserSettingsService
     }
 
     /// <summary>
-    /// Convenience: load, mutate the OpenAI + Hotkey sub-objects, save.
+    /// Convenience: load, mutate the Gemini + Hotkey sub-objects, save.
     /// Other top-level keys (logging config, etc.) are preserved untouched.
     /// </summary>
-    public void SaveOpenAiAndHotkey(OpenAiOptions openAi, HotkeyOptions hotkey)
+    public void SaveGeminiAndHotkey(GeminiOptions gemini, HotkeyOptions hotkey)
     {
-        ArgumentNullException.ThrowIfNull(openAi);
+        ArgumentNullException.ThrowIfNull(gemini);
         ArgumentNullException.ThrowIfNull(hotkey);
 
         var root = LoadOrCreate();
 
-        root[OpenAiOptions.SectionName] = new JsonObject
+        root[GeminiOptions.SectionName] = new JsonObject
         {
-            ["ApiKey"] = openAi.ApiKey,
-            ["Model"] = openAi.Model,
-            ["BaseUrl"] = openAi.BaseUrl?.ToString() ?? "https://api.openai.com/v1/",
-            ["MaxOutputTokens"] = openAi.MaxOutputTokens,
-            ["ImageDetail"] = openAi.ImageDetail,
+            ["ApiKey"] = gemini.ApiKey,
+            ["Model"] = gemini.Model,
+            ["BaseUrl"] = gemini.BaseUrl?.ToString() ?? "https://generativelanguage.googleapis.com/v1beta/",
+            ["MaxOutputTokens"] = gemini.MaxOutputTokens,
+            ["Temperature"] = gemini.Temperature,
         };
 
         root[HotkeyOptions.SectionName] = new JsonObject

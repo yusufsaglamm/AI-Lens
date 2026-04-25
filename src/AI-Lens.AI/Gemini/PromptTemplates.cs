@@ -1,15 +1,15 @@
-namespace AILens.AI.OpenAI;
+namespace AILens.AI.Gemini;
 
 /// <summary>
-/// Centralised prompt strings for the OpenAI Vision service.
+/// Centralised prompt strings for the Gemini Vision service.
 /// Kept here (rather than inline in the service) so they can be tweaked
 /// without touching the request-building code or the DI wiring.
 /// </summary>
 internal static class PromptTemplates
 {
     /// <summary>
-    /// System-level instructions. Tells the model what role to play and
-    /// what shape the response should take.
+    /// System-level instructions. Sent via Gemini's <c>systemInstruction</c>
+    /// field so the model gets the same role context every call.
     /// </summary>
     public const string SystemPrompt = """
         Sen 'AI-Lens' adında bir görsel analiz asistanısın. Kullanıcı sana

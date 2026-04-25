@@ -96,11 +96,12 @@ public partial class App : Application
                     .AddOptions<HotkeyOptions>()
                     .Bind(ctx.Configuration.GetSection(HotkeyOptions.SectionName));
 
-                // AI: OpenAI Vision client.
-                services.AddOpenAiVision(ctx.Configuration);
+                // AI: Google Gemini Vision client.
+                services.AddGeminiVision(ctx.Configuration);
 
                 // UI services.
                 services.AddSingleton(userSettings);
+                services.AddSingleton<AutoStartService>();
                 services.AddSingleton<IOverlayPresenter, OverlayPresenter>();
                 services.AddTransient<OverlayViewModel>();
                 services.AddSingleton<MainWindowViewModel>();
