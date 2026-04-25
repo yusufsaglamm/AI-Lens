@@ -130,9 +130,8 @@
                         Background="#FF3F3F4A"
                         Foreground="#F2F2F4" />
             </Grid>
-            <TextBlock Text="{Binding IsCapturingHotkey, Converter={StaticResource BoolToVis}, ConverterParameter=hint}"
+            <TextBlock Text="Yeni kombinasyon için bir tuşa bas (örn. Ctrl+Shift+Q)…"
                        Visibility="{Binding IsCapturingHotkey, Converter={StaticResource BoolToVis}}"
-                       Text="Yeni kombinasyon için bir tuşa bas (örn. Ctrl+Shift+Q)…"
                        Foreground="#FFFF3344"
                        FontSize="11"
                        Margin="0,4,0,0" />
