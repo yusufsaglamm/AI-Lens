@@ -35,6 +35,20 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // Belt-and-suspenders: even though App.xaml sets ShutdownMode there,
+        // pin it in code as well. A future XAML edit (or a third-party library
+        // that touches Application.Current.ShutdownMode) cannot silently
+        // regress the "overlay closes -> app dies" bug.
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+        // Swallow any unhandled exception that bubbles up to the WPF
+        // dispatcher. The default behaviour terminates the process, which is
+        // exactly the failure mode we're guarding against (e.g. ESC closing
+        // the overlay -> binding tear-down throws -> app exits). We mark the
+        // exception Handled and keep the message pump alive; the tray icon
+        // is still the only legitimate way to quit.
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
+
         // 0. Refuse to start if another instance is already running. Show a
         //    quiet message box and exit before any DI / hotkey registration —
         //    otherwise we'd hit "Hotkey already registered" and confuse users.
@@ -119,6 +133,31 @@ public partial class App : Application
         //    in this headless app).
         _tray = _host.Services.GetRequiredService<TrayIconHost>();
         _tray.Initialize();
+    }
+
+    /// <summary>
+    /// Last-line-of-defence handler for any exception that escapes a UI-thread
+    /// callback (event handlers, bindings, async continuations marshalled back
+    /// onto the dispatcher). Logs through the host if it has been built, then
+    /// marks the exception handled so WPF does not terminate the process.
+    /// </summary>
+    private void OnDispatcherUnhandledException(
+        object sender,
+        System.Windows.Threading.DispatcherUnhandledExceptionEventArgs args)
+    {
+        try
+        {
+            var logger = _host?.Services
+                .GetService(typeof(ILoggerFactory)) as ILoggerFactory;
+            logger?.CreateLogger<App>()
+                .LogError(args.Exception, "Unhandled dispatcher exception (suppressed).");
+        }
+        catch
+        {
+            // The logger itself failed — never let the safety net throw.
+        }
+
+        args.Handled = true;
     }
 
     protected override void OnExit(ExitEventArgs e)
