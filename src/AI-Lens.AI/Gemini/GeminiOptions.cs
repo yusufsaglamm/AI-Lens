@@ -21,10 +21,13 @@ public sealed class GeminiOptions
     public string ApiKey { get; set; } = string.Empty;
 
     /// <summary>
-    /// Vision-capable Gemini model. <c>gemini-1.5-flash</c> is the cheap,
-    /// fast default; <c>gemini-1.5-pro</c> for higher-quality OCR / reasoning.
+    /// Vision-capable Gemini model. <c>gemini-2.5-flash</c> is the
+    /// price-performance sweet spot and the default; <c>gemini-2.5-pro</c>
+    /// for higher-quality OCR / reasoning, <c>gemini-2.5-flash-lite</c>
+    /// for cheap/fast. The 1.5 family was retired in 2025 and Google now
+    /// returns <c>404 model not found</c> for new projects requesting it.
     /// </summary>
-    public string Model { get; set; } = "gemini-1.5-flash";
+    public string Model { get; set; } = "gemini-2.5-flash";
 
     /// <summary>
     /// Generative Language API base URL. Override for proxying or for

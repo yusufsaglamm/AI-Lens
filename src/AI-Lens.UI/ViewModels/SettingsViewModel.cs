@@ -26,7 +26,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly IOptionsMonitor<HotkeyOptions> _hotkeyMonitor;
 
     [ObservableProperty] private string _apiKey = string.Empty;
-    [ObservableProperty] private string _model = "gemini-1.5-flash";
+    [ObservableProperty] private string _model = "gemini-2.5-flash";
     [ObservableProperty] private int _maxOutputTokens = 1024;
 
     [ObservableProperty] private string _hotkeyModifiers = "Alt";
@@ -40,12 +40,18 @@ public sealed partial class SettingsViewModel : ObservableObject
     [ObservableProperty] private bool _hasError;
 
     /// <summary>Allowed model dropdown values. Editable so power users can paste any model name.</summary>
+    /// <remarks>
+    /// Gemini 1.5 was retired in 2025 — new projects get 404 for those IDs.
+    /// 2.5 Flash is the current price-performance sweet spot; 2.0 Flash kept
+    /// as a fallback because some accounts still don't have 2.5 access.
+    /// </remarks>
     public ObservableCollection<string> AvailableModels { get; } = new()
     {
-        "gemini-1.5-flash",
-        "gemini-1.5-flash-8b",
-        "gemini-1.5-pro",
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-2.5-pro",
         "gemini-2.0-flash",
+        "gemini-flash-latest",
     };
 
     /// <summary>
@@ -74,7 +80,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         var hk = _hotkeyMonitor.CurrentValue;
 
         ApiKey = ai.ApiKey ?? string.Empty;
-        Model = string.IsNullOrWhiteSpace(ai.Model) ? "gemini-1.5-flash" : ai.Model;
+        Model = string.IsNullOrWhiteSpace(ai.Model) ? "gemini-2.5-flash" : ai.Model;
         MaxOutputTokens = ai.MaxOutputTokens > 0 ? ai.MaxOutputTokens : 1024;
 
         HotkeyModifiers = hk.Modifiers ?? "Alt";
@@ -111,7 +117,7 @@ public sealed partial class SettingsViewModel : ObservableObject
             var gemini = new GeminiOptions
             {
                 ApiKey = ApiKey?.Trim() ?? string.Empty,
-                Model = string.IsNullOrWhiteSpace(Model) ? "gemini-1.5-flash" : Model,
+                Model = string.IsNullOrWhiteSpace(Model) ? "gemini-2.5-flash" : Model,
                 MaxOutputTokens = MaxOutputTokens > 0 ? MaxOutputTokens : 1024,
                 BaseUrl = _geminiMonitor.CurrentValue.BaseUrl,
                 Temperature = _geminiMonitor.CurrentValue.Temperature,
