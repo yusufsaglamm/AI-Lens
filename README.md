@@ -70,11 +70,14 @@ IOverlayPresenter.ShowFor(image, region)
 [Kullanıcı sürükler]  ──►  rubber-band rect (kırmızı kesikli)
       │
       ▼
-OverlayViewModel.SelectionCompleted  ──►  MainWindowViewModel
-      │                                          │
-      │                                          └── (Sıradaki adım: AI)
+[Floating action menu] ──►  Özetle / Kod Açıkla / Çevir / Metin Olarak Kopyala
+      │
       ▼
-[Window kendini kapatır]
+OverlayViewModel.ActionChosen  ──►  MainWindowViewModel
+      │                                  │
+      │                                  └── ActionPrompts.For(action) → Gemini
+      ▼
+Result panel (acrylic, Topmost)
 ```
 
 ESC, sağ-tık, ya da pencerenin focus kaybetmesi (`Deactivated`) → seçim iptal, pencere kapanır.
