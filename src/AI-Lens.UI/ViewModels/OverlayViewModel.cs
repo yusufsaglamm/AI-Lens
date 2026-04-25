@@ -1,6 +1,7 @@
 using System;
 using System.Windows;
 using System.Windows.Media.Imaging;
+using AILens.Core.Abstractions;
 using AILens.Core.Capture;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -17,7 +18,7 @@ namespace AILens.UI.ViewModels;
 ///   <item>The AI result panel — displayed inline next to the selection
 ///         once <see cref="ShowResult"/> or <see cref="ShowAnalyzing"/> is called.</item>
 /// </list>
-/// The View is event-driven: it reacts to <see cref="SelectionCompleted"/>
+/// The View is event-driven: it reacts to <see cref="ActionChosen"/>
 /// (to kick off the AI call) and <see cref="OverlayDismissed"/> (to close the window).
 /// </summary>
 public sealed partial class OverlayViewModel : ObservableObject
@@ -35,12 +36,19 @@ public sealed partial class OverlayViewModel : ObservableObject
     [ObservableProperty] private double _selectionWidth;
     [ObservableProperty] private double _selectionHeight;
 
+    // ---- Floating action menu ------------------------------------------
+
+    [ObservableProperty] private bool _isActionMenuVisible;
+    [ObservableProperty] private double _actionMenuX;
+    [ObservableProperty] private double _actionMenuY;
+
     // ---- Result panel --------------------------------------------------
 
     [ObservableProperty] private bool _isResultVisible;
     [ObservableProperty] private bool _isAnalyzing;
     [ObservableProperty] private string _resultText = string.Empty;
     [ObservableProperty] private string? _resultErrorText;
+    [ObservableProperty] private string _resultHeaderText = "Yanıt";
     [ObservableProperty] private double _resultPanelX;
     [ObservableProperty] private double _resultPanelY;
     [ObservableProperty] private string? _copyStatusText;
@@ -48,11 +56,12 @@ public sealed partial class OverlayViewModel : ObservableObject
     [ObservableProperty]
     private string _hintText = "Bir alan seçmek için sürükle  •  ESC: kapat";
 
-    /// <summary>Header label shown above the result text — "AI analiz ediyor…" while
-    /// awaiting and "Yanıt" once a final result has arrived.</summary>
+    /// <summary>Header label shown above the result text. Reads the action-driven
+    /// <see cref="ResultHeaderText"/> while a result is on screen, falls back to
+    /// "AI analiz ediyor…" while a request is in flight.</summary>
     public string HeaderStateText =>
         IsAnalyzing ? "AI analiz ediyor…" :
-        IsResultVisible ? "Yanıt" :
+        IsResultVisible ? ResultHeaderText :
         string.Empty;
 
     /// <summary>True iff <see cref="ResultText"/> has content to render.</summary>
@@ -89,15 +98,20 @@ public sealed partial class OverlayViewModel : ObservableObject
         CopyResultCommand.NotifyCanExecuteChanged();
     }
 
+    partial void OnResultHeaderTextChanged(string value)
+        => OnPropertyChanged(nameof(HeaderStateText));
+
     private Point _selectionStart;
+    private Rect? _committedSelection;
 
     /// <summary>
-    /// Raised when the user finishes a selection (mouse-up after a meaningful drag).
-    /// The orchestrator (<see cref="MainWindowViewModel"/>) listens for this to
-    /// crop the image and call the vision service. The overlay does NOT close
-    /// at this point — it stays open to display the result.
+    /// Raised when the user picks a button on the floating action menu. The
+    /// orchestrator (<see cref="MainWindowViewModel"/>) crops the image and
+    /// runs the chosen <see cref="OverlayAction"/> against the vision
+    /// service. The overlay stays open to display the result (or the
+    /// "kopyalandı" toast for <see cref="OverlayAction.CopyAsText"/>).
     /// </summary>
-    public event EventHandler<RegionSelectedEventArgs>? SelectionCompleted;
+    public event EventHandler<ActionChosenEventArgs>? ActionChosen;
 
     /// <summary>
     /// Raised when the overlay should be dismissed (ESC, right-click, or
@@ -153,7 +167,10 @@ public sealed partial class OverlayViewModel : ObservableObject
 
     /// <summary>
     /// Commit the current selection. Tiny drags (treated as accidental clicks)
-    /// are discarded — only meaningful regions raise <see cref="SelectionCompleted"/>.
+    /// are discarded; meaningful regions surface the floating action menu so
+    /// the user picks <see cref="OverlayAction"/> before any AI call goes out.
+    /// The actual <see cref="ActionChosen"/> event is raised later from
+    /// <see cref="ChooseActionCommand"/>.
     /// </summary>
     public void CompleteSelection()
     {
@@ -168,7 +185,24 @@ public sealed partial class OverlayViewModel : ObservableObject
         }
 
         var windowRect = new Rect(SelectionX, SelectionY, SelectionWidth, SelectionHeight);
-        SelectionCompleted?.Invoke(this, new RegionSelectedEventArgs(windowRect, SourceRegion));
+        _committedSelection = windowRect;
+        ShowActionMenu();
+    }
+
+    /// <summary>
+    /// Invoked by each button on the floating action menu (bound through
+    /// <see cref="CommunityToolkit.Mvvm.Input.RelayCommand"/>'s parameter
+    /// dispatch). Validates that a selection is staged, hides the menu and
+    /// fires <see cref="ActionChosen"/> so the orchestrator runs the AI flow.
+    /// </summary>
+    [RelayCommand]
+    public void ChooseAction(OverlayAction action)
+    {
+        if (_committedSelection is not { } selection)
+            return;
+
+        IsActionMenuVisible = false;
+        ActionChosen?.Invoke(this, new ActionChosenEventArgs(action, selection, SourceRegion));
     }
 
     /// <summary>Bound to ESC / right-click — dismisses the overlay.</summary>
@@ -211,19 +245,46 @@ public sealed partial class OverlayViewModel : ObservableObject
         CopyStatusText = null;
         IsAnalyzing = true;
         IsResultVisible = true;
+        IsActionMenuVisible = false;
         UpdateResultPanelPosition(windowSize);
     }
 
     /// <summary>Show the AI's textual answer next to the selection.</summary>
-    public void ShowResult(string text, Size windowSize)
+    public void ShowResult(string text, Size windowSize, string? headerText = null)
     {
         ResultText = string.IsNullOrWhiteSpace(text)
             ? "(AI boş bir yanıt döndürdü.)"
             : text.Trim();
         ResultErrorText = null;
         CopyStatusText = null;
+        ResultHeaderText = string.IsNullOrWhiteSpace(headerText) ? "Yanıt" : headerText!;
         IsAnalyzing = false;
         IsResultVisible = true;
+        IsActionMenuVisible = false;
+        UpdateResultPanelPosition(windowSize);
+    }
+
+    /// <summary>
+    /// Specialised result state for <see cref="OverlayAction.CopyAsText"/>:
+    /// the OCR'd text has already been written to the clipboard; the panel
+    /// shows a confirmation plus a preview of what was copied so the user
+    /// can verify before dismissing.
+    /// </summary>
+    public void ShowCopiedAsText(string copiedText, Size windowSize)
+    {
+        var preview = string.IsNullOrWhiteSpace(copiedText)
+            ? "(Görselde okunabilir metin bulunamadı.)"
+            : copiedText.Trim();
+
+        ResultText = preview;
+        ResultErrorText = null;
+        ResultHeaderText = "Metin kopyalandı";
+        CopyStatusText = string.IsNullOrWhiteSpace(copiedText)
+            ? null
+            : $"Panoya {copiedText.Trim().Length} karakter yazıldı.";
+        IsAnalyzing = false;
+        IsResultVisible = true;
+        IsActionMenuVisible = false;
         UpdateResultPanelPosition(windowSize);
     }
 
@@ -233,8 +294,10 @@ public sealed partial class OverlayViewModel : ObservableObject
         ResultText = string.Empty;
         ResultErrorText = message;
         CopyStatusText = null;
+        ResultHeaderText = "Hata";
         IsAnalyzing = false;
         IsResultVisible = true;
+        IsActionMenuVisible = false;
         UpdateResultPanelPosition(windowSize);
     }
 
@@ -245,6 +308,39 @@ public sealed partial class OverlayViewModel : ObservableObject
         IsSelecting = false;
         SelectionX = SelectionY = SelectionWidth = SelectionHeight = 0;
         _selectionStart = default;
+        _committedSelection = null;
+        IsActionMenuVisible = false;
+    }
+
+    /// <summary>
+    /// Positions the floating action menu just below-right of the current
+    /// selection rectangle, flipping above / left when the screen edge would
+    /// be crossed. Sized to the constants below so the VM doesn't need a
+    /// reference to the View.
+    /// </summary>
+    private void ShowActionMenu()
+    {
+        const double MenuWidth = 360;
+        const double MenuHeight = 56;
+        const double Gap = 10;
+
+        var screenWidth = Math.Max(SystemParameters.VirtualScreenWidth, SelectionX + SelectionWidth);
+        var screenHeight = Math.Max(SystemParameters.VirtualScreenHeight, SelectionY + SelectionHeight);
+
+        // Default: place under the selection, aligned to its left edge.
+        var x = SelectionX;
+        if (x + MenuWidth > screenWidth)
+            x = SelectionX + SelectionWidth - MenuWidth;
+        x = Math.Clamp(x, 8, Math.Max(8, screenWidth - MenuWidth - 8));
+
+        var y = SelectionY + SelectionHeight + Gap;
+        if (y + MenuHeight > screenHeight)
+            y = SelectionY - MenuHeight - Gap; // flip above
+        y = Math.Clamp(y, 8, Math.Max(8, screenHeight - MenuHeight - 8));
+
+        ActionMenuX = x;
+        ActionMenuY = y;
+        IsActionMenuVisible = true;
     }
 
     private void ResetResult()
@@ -284,19 +380,22 @@ public sealed partial class OverlayViewModel : ObservableObject
 }
 
 /// <summary>
-/// Payload of <see cref="OverlayViewModel.SelectionCompleted"/>.
-/// Carries the user's selection in window (DIP) coordinates plus the source
-/// region of the underlying screenshot, so consumers can map back to pixels
-/// with <see cref="SelectionMappingExtensions.ToSourcePixels"/>.
+/// Payload of <see cref="OverlayViewModel.ActionChosen"/>.
+/// Carries the user-picked <see cref="OverlayAction"/>, the selection in
+/// window (DIP) coordinates, and the source region of the underlying
+/// screenshot — enough for the orchestrator to crop, dispatch the right
+/// prompt and render the result without re-querying the VM.
 /// </summary>
-public sealed class RegionSelectedEventArgs : EventArgs
+public sealed class ActionChosenEventArgs : EventArgs
 {
-    public RegionSelectedEventArgs(Rect windowSelection, ScreenRegion sourceRegion)
+    public ActionChosenEventArgs(OverlayAction action, Rect windowSelection, ScreenRegion sourceRegion)
     {
+        Action = action;
         WindowSelection = windowSelection;
         SourceRegion = sourceRegion;
     }
 
+    public OverlayAction Action { get; }
     public Rect WindowSelection { get; }
     public ScreenRegion SourceRegion { get; }
 }
@@ -304,7 +403,7 @@ public sealed class RegionSelectedEventArgs : EventArgs
 /// <summary>
 /// Maps a selection in window-space (DIPs) to <em>bitmap-relative</em>
 /// pixel coordinates (i.e. 0-based against the captured screenshot).
-/// Lives here (not on <see cref="RegionSelectedEventArgs"/>) because the
+/// Lives here (not on <see cref="ActionChosenEventArgs"/>) because the
 /// mapping needs the View's <c>ActualWidth/ActualHeight</c>, which only the
 /// View knows.
 /// </summary>
