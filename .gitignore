@@ -55,3 +55,10 @@ secrets.json
 
 # Captured screenshots from manual testing
 captures/
+
+# --- Code signing -----------------------------------------------------------
+# Never commit code-signing certificates or their passwords. See
+# Properties/PublishProfiles/win-x64.pubxml for how to wire signing in.
+*.pfx
+*.p12
+*.snk
