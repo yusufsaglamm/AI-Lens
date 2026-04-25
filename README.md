@@ -16,10 +16,11 @@
 AI-Lens.sln
 └── src/
     ├── AI-Lens.Core   (Class Library — net8.0-windows + WPF)
-    │     • Hotkey    : NHotkey.Wpf wrapper, IHotkeyService
-    │     • Capture   : GDI tabanlı ekran yakalama, Bitmap → BitmapSource
-    │     • Interop   : Tek dosyada toplanmış P/Invoke (DeleteObject, GetSystemMetrics, DPI)
-    │     • Coordinator: HotkeyScreenCaptureService — ScreenCaptured event
+    │     • Hotkey       : NHotkey.Wpf wrapper, IHotkeyService
+    │     • Capture      : GDI tabanlı ekran yakalama, Bitmap → BitmapSource
+    │     • Interop      : Tek dosyada toplanmış P/Invoke (DeleteObject, GetSystemMetrics, DPI)
+    │     • Coordinator  : HotkeyScreenCaptureService — ScreenCaptured event
+    │     • Abstractions : IVisionService, VisionRequest, OverlayAction, ActionPrompts
     │
     ├── AI-Lens.UI     (WPF App — net8.0-windows)
     │     • App       : Generic Host + DI bootstrap, headless (tray-driven)
@@ -35,15 +36,20 @@ AI-Lens.sln
 
 ---
 
-## Şu Anki Durum (v0.1)
+## Şu Anki Durum
 
 - ✅ **Solution iskeleti:** `AI-Lens.sln`, üç csproj, `.gitignore`, app manifest (Per-Monitor DPI V2)
 - ✅ **Core:** Global hotkey + ekran yakalama + `BitmapSource` dönüşümü + `ScreenCaptured` event'i
 - ✅ **UI:** Şeffaf overlay penceresi, MVVM, rubber-band selection, ESC/sağ-tık ile iptal
 - ✅ **AI:** Google Gemini (`gemini-2.5-flash`) Vision client — base64 inline image + system prompt
+- ✅ **Floating Action Menu:** Seçim sonrası 4 buton — *Özetle*, *Kod Açıkla*, *Çevir*, *Metin Olarak Kopyala*
+- ✅ **Context-Aware Prompts:** Her butona özel `(SystemPrompt, UserPrompt)` çifti — `ActionPrompts.For(action)`
+- ✅ **Modern Result Panel:** Acrylic-vari görünüm (gradient border + drop shadow), `Topmost`, büyük corner radius
 - ✅ **Tray icon, Settings UI, Single-instance Mutex** — Hardcodet.NotifyIcon.Wpf
 - ✅ **Self-contained, single-file win-x64 publish profile** — SDK gerektirmez
 - ✅ **Windows ile başlat (autostart) seçeneği** — Ayarlar penceresinden, HKCU run-key
+- ✅ **Smart App Control dokümantasyonu** + ileride imzalama için `signtool` placeholder
+- ✅ **ESC sertleştirmesi:** Overlay kapanınca uygulama ölmüyor; sadece tray → Çıkış sonlandırır
 
 ---
 
@@ -208,6 +214,9 @@ Alt + Space, Windows'ta aktif pencerenin sistem menüsünü açmak için ayrılm
 | `IOverlayPresenter` arayüzü | `MainWindowViewModel` hiçbir WPF `Window` tipi görmez → unit-test edilebilir |
 | `ShutdownMode=OnExplicitShutdown` | Overlay kapanınca uygulama ölmesin; tray-driven kapatma |
 | Tek `internal NativeMethods` class | `[DllImport]` çağrıları kodun geri kalanına sızmıyor; CsWin32'ye geçiş tek dosyada |
+| `OverlayAction` enum + `ActionPrompts` (Core) | Prompt'lar AI sağlayıcısından bağımsız, tek noktada toplanmış — yeni bir buton/aksiyon eklemek tek dosyada değişiklik |
+| `VisionRequest.SystemPromptOverride` | Aksiyona göre system prompt'u override edebilmek için; `null` ise default'a düşer |
+| WPF native effects ≠ DWM Acrylic | `AllowsTransparency=True` overlay ile gerçek DWM acrylic uyumsuz; `BlurEffect`/`DropShadow`/gradient ile acrylic-vari görünüm sağlandı |
 
 ---
 
@@ -223,8 +232,12 @@ Alt + Space, Windows'ta aktif pencerenin sistem menüsünü açmak için ayrılm
 | 6 | Çoklu monitör desteği (`SM_*VIRTUALSCREEN`) | ✅ |
 | 7 | Self-contained, single-file win-x64 publish | ✅ |
 | 8 | Windows ile başlat (autostart) | ✅ |
-| 9 | Offline OCR fallback (Tesseract) | 🤔 |
-| 10 | İkincil sağlayıcı: OpenAI veya Azure OpenAI fallback | 🤔 |
+| 9 | Floating action menu + context-aware prompts | ✅ |
+| 10 | Modern (acrylic-vari) result panel + Topmost | ✅ |
+| 11 | Smart App Control dokümantasyonu + signtool placeholder | ✅ |
+| 12 | EV code-signing cert ile gerçek imzalama | 🤔 |
+| 13 | Offline OCR fallback (Tesseract) | 🤔 |
+| 14 | İkincil sağlayıcı: OpenAI veya Azure OpenAI fallback | 🤔 |
 
 ---
 
