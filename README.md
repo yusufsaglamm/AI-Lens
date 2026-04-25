@@ -27,22 +27,23 @@ AI-Lens.sln
     │     • ViewModels: MainWindowViewModel (orkestratör) + OverlayViewModel
     │     • Services  : IOverlayPresenter — VM ↔ Window decoupling
     │
-    └── AI-Lens.AI     (Class Library — net8.0)
-          • Şu an placeholder. Sonraki iterasyonda OpenAI / Google Vision
-            implementasyonları eklenecek.
+    └── AI-Lens.AI     (Class Library — net8.0-windows)
+          • Vision   : Google Gemini (gemini-1.5-flash varsayılan), REST tabanlı
+          • Options  : GeminiOptions (ApiKey, Model, BaseUrl, MaxOutputTokens, Temperature)
+          • Extensions: AddGeminiVision(IConfiguration) — DI helper
 ```
 
 ---
 
-## Şu Anki Durum
-
-Bu PR aşağıdakileri içerir:
+## Şu Anki Durum (v0.1)
 
 - ✅ **Solution iskeleti:** `AI-Lens.sln`, üç csproj, `.gitignore`, app manifest (Per-Monitor DPI V2)
 - ✅ **Core:** Global hotkey + ekran yakalama + `BitmapSource` dönüşümü + `ScreenCaptured` event'i
 - ✅ **UI:** Şeffaf overlay penceresi, MVVM, rubber-band selection, ESC/sağ-tık ile iptal
-- ⏳ **AI:** Placeholder (OpenAI/Google Vision entegrasyonu sıradaki PR'da)
-- ⏳ **Tray icon, Settings UI, Single-instance Mutex:** Sıradaki iterasyonda
+- ✅ **AI:** Google Gemini (`gemini-1.5-flash`) Vision client — base64 inline image + system prompt
+- ✅ **Tray icon, Settings UI, Single-instance Mutex** — Hardcodet.NotifyIcon.Wpf
+- ✅ **Self-contained, single-file win-x64 publish profile** — SDK gerektirmez
+- ✅ **Windows ile başlat (autostart) seçeneği** — Ayarlar penceresinden, HKCU run-key
 
 ---
 
@@ -139,6 +140,14 @@ dotnet publish src/AI-Lens.UI/AI-Lens.UI.csproj `
 
 Dağıtırken: tek `AI-Lens.exe` kopyala — kullanıcı çift tıkladığında tray icon belirir, sağ tık → **Ayarlar** ile API key girer, bitti.
 
+### Gemini API Key
+
+Uygulama varsayılan olarak [Google AI Studio](https://aistudio.google.com/app/apikey) anahtarını ister (Gemini, ücretsiz quota mevcut). Anahtarı al, tepside sağ tık → **Ayarlar** → **Gemini API Key** alanına yapıştır → **Kaydet**. Anahtar `%APPDATA%\AI-Lens\settings.json` dosyasına yazılır; OpenAI'da olduğu gibi bir tarayıcı flow gerekmez. Geliştirici makinende `dotnet user-secrets set "Gemini:ApiKey" "..."` ile de ekleyebilirsin.
+
+### Windows ile Başlat
+
+Ayarlar → **Windows ile birlikte başlat** kutusunu işaretle → Kaydet. Arka planda `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` altına bir kayıt eklenir; sadece o kullanıcının oturumunda çalışır, yönetici hakkı gerektirmez. İşareti kaldırınca kayıt da silinir.
+
 ### Hotkey Çakışması
 
 Alt + Space, Windows'ta aktif pencerenin sistem menüsünü açmak için ayrılmış kombinasyondur. Global hook bu kullanımı bastırır, ama bazı pencereler (UAC, secure desktop) hotkey'i hiç görmez. Çakışma durumunda `MainWindowViewModel.LastError` doldurulur ve kullanıcıya farklı bir kombinasyon önerilir.
@@ -169,11 +178,14 @@ Alt + Space, Windows'ta aktif pencerenin sistem menüsünü açmak için ayrılm
 |---|---|---|
 | 1 | Core: Hotkey + Capture + Coordinator | ✅ |
 | 2 | UI: Overlay + MainWindowViewModel + MVVM bootstrap | ✅ |
-| 3 | AI: `IVisionService` + OpenAI implementasyonu | ⏳ |
-| 4 | Tray icon + Settings penceresi + Single-instance | ⏳ |
-| 5 | Sonuç balonu (`ResultPopup`) — AI cevabını overlay üstünde göster | ⏳ |
-| 6 | Offline OCR fallback (Tesseract) | 🤔 |
-| 7 | Çoklu monitör desteği (`SM_*VIRTUALSCREEN`) | 🤔 |
+| 3 | AI: `IVisionService` + Gemini implementasyonu | ✅ |
+| 4 | Tray icon + Settings penceresi + Single-instance | ✅ |
+| 5 | Sonuç balonu (`ResultPopup`) — AI cevabını overlay üstünde göster | ✅ |
+| 6 | Çoklu monitör desteği (`SM_*VIRTUALSCREEN`) | ✅ |
+| 7 | Self-contained, single-file win-x64 publish | ✅ |
+| 8 | Windows ile başlat (autostart) | ✅ |
+| 9 | Offline OCR fallback (Tesseract) | 🤔 |
+| 10 | İkincil sağlayıcı: OpenAI veya Azure OpenAI fallback | 🤔 |
 
 ---
 

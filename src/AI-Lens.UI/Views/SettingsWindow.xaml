@@ -59,6 +59,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- Header -->
@@ -75,9 +76,9 @@
 
         <!-- API key (PasswordBox; bound via code-behind for security) -->
         <StackPanel Grid.Row="1">
-            <Label Content="OpenAI API Key" />
+            <Label Content="Gemini API Key" />
             <PasswordBox x:Name="ApiKeyBox" />
-            <TextBlock Text="sk- ile başlayan anahtar. Yerel %APPDATA%\AI-Lens\settings.json içinde plain-text olarak saklanır."
+            <TextBlock Text="Google AI Studio anahtarı (https://aistudio.google.com/app/apikey). Yerel %APPDATA%\AI-Lens\settings.json içinde plain-text olarak saklanır."
                        Foreground="#7C7C84"
                        FontSize="10"
                        TextWrapping="Wrap"
@@ -92,23 +93,11 @@
                       IsEditable="True" />
         </StackPanel>
 
-        <!-- Image detail + max tokens (side-by-side) -->
-        <Grid Grid.Row="3">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="14" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <StackPanel Grid.Column="0">
-                <Label Content="Image Detail" />
-                <ComboBox ItemsSource="{Binding AvailableImageDetails}"
-                          SelectedItem="{Binding ImageDetail}" />
-            </StackPanel>
-            <StackPanel Grid.Column="2">
-                <Label Content="Max Output Tokens" />
-                <TextBox Text="{Binding MaxOutputTokens, UpdateSourceTrigger=PropertyChanged}" />
-            </StackPanel>
-        </Grid>
+        <!-- Max tokens -->
+        <StackPanel Grid.Row="3">
+            <Label Content="Max Output Tokens" />
+            <TextBox Text="{Binding MaxOutputTokens, UpdateSourceTrigger=PropertyChanged}" />
+        </StackPanel>
 
         <!-- Hotkey -->
         <StackPanel Grid.Row="4">
@@ -137,8 +126,24 @@
                        Margin="0,4,0,0" />
         </StackPanel>
 
+        <!-- Start with Windows -->
+        <StackPanel Grid.Row="5" Margin="0,12,0,0">
+            <CheckBox IsChecked="{Binding StartWithWindows}"
+                      Foreground="#F2F2F4"
+                      VerticalContentAlignment="Center">
+                <CheckBox.Content>
+                    <TextBlock Text="Windows ile birlikte başlat" />
+                </CheckBox.Content>
+            </CheckBox>
+            <TextBlock Text="HKCU\Software\Microsoft\Windows\CurrentVersion\Run altına yazılır; sadece bu kullanıcı için geçerlidir."
+                       Foreground="#7C7C84"
+                       FontSize="10"
+                       TextWrapping="Wrap"
+                       Margin="22,2,0,0" />
+        </StackPanel>
+
         <!-- Status line (after Save / on error) -->
-        <TextBlock Grid.Row="5"
+        <TextBlock Grid.Row="6"
                    Text="{Binding StatusMessage}"
                    Margin="0,12,0,0"
                    FontSize="11"
@@ -156,7 +161,7 @@
         </TextBlock>
 
         <!-- Action buttons -->
-        <StackPanel Grid.Row="6"
+        <StackPanel Grid.Row="7"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right"
                     Margin="0,18,0,0">

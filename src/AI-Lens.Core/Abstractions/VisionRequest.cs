@@ -6,12 +6,13 @@ namespace AILens.Core.Abstractions;
 /// Input for <see cref="IVisionService.AnalyzeAsync"/>.
 /// </summary>
 /// <param name="ImageBytes">
-/// Raw image payload. Must be a format OpenAI accepts (PNG, JPEG, GIF, WEBP).
-/// AI-Lens encodes screen captures as PNG.
+/// Raw image payload. Must be a format the active vision provider accepts
+/// (Gemini and OpenAI both accept PNG, JPEG, GIF, WEBP). AI-Lens encodes
+/// screen captures as PNG.
 /// </param>
 /// <param name="MimeType">
 /// MIME type of <paramref name="ImageBytes"/> — used when building the
-/// <c>data:</c> URL the OpenAI Vision API expects.
+/// inline image payload the vision API expects.
 /// </param>
 /// <param name="UserPrompt">
 /// Optional override for the user-facing prompt. When <c>null</c> the
