@@ -150,6 +150,40 @@ Uygulama varsayılan olarak [Google AI Studio](https://aistudio.google.com/app/a
 
 Ayarlar → **Windows ile birlikte başlat** kutusunu işaretle → Kaydet. Arka planda `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` altına bir kayıt eklenir; sadece o kullanıcının oturumunda çalışır, yönetici hakkı gerektirmez. İşareti kaldırınca kayıt da silinir.
 
+### Windows Smart App Control (SAC) Altında Çalıştırma
+
+Windows 11'de **Smart App Control (SAC)** açıksa, henüz "reputation" kazanmamış imzasız bir `.exe` (örn. yerelde `dotnet publish` ile ürettiğin `AI-Lens.exe`) **çift tıkla başlatıldığında** sessizce engellenir:
+
+> *"Akıllı Uygulama Denetimi, güvenli olmayabilecek bir uygulamayı engelledi — kimin yazdığını doğrulayamadığımız ve bilinen bir uygulama olmadığı için engellendi."*
+
+Bu **SmartScreen değil** — daha sıkı bir mekanizma. SAC bir imza varlığını değil, Microsoft cloud'unun o binary için bildiği **itibarı** kontrol eder. Ne self-signed sertifika ne de manifest (`app.manifest`, `requestedExecutionLevel`, `trustInfo`) bunu atlatır; SmartScreen'deki "Yine de çalıştır" butonu da SAC'ta **yoktur**.
+
+Dolayısıyla SAC açık bir makinede uygulamayı çalıştırmanın iki yolu var:
+
+**1. (Önerilen — geliştirme/kişisel kullanım) `dotnet run` ile çalıştır**
+
+```powershell
+dotnet run --project src/AI-Lens.UI -c Release
+```
+
+SAC'ın hedefi tanınmayan bağımsız `.exe` dosyalarıdır; `dotnet run` host process olarak Microsoft imzalı `dotnet.exe`'yi başlatır ve uygulama assembly'leri bu süreç içinde yüklenir. Bu yol genellikle SAC bloğunu tetiklemez. Geliştirme sırasında en az invaziv yol budur.
+
+**2. (Yayın için — ileride) Sertifika ile imzala**
+
+Reel dağıtım için **EV (Extended Validation) code-signing sertifikası** gerekir (DigiCert, Sectigo, SSL.com). Standard cert'ler reputation biriktirme sürecinden geçer (haftalar sürebilir); EV cert'ler ilk gün geçer. Maliyet ~300-500 USD/yıl. Repo'da `signtool` adımı için altyapı `Properties/PublishProfiles/win-x64.pubxml` içinde hazır:
+
+```powershell
+dotnet publish src/AI-Lens.UI/AI-Lens.UI.csproj `
+  -c Release -p:PublishProfile=win-x64 `
+  -p:SigningCertificatePath=C:\path\AI-Lens.pfx `
+  -p:SigningCertificatePassword=secret `
+  -p:TimestampUrl=http://timestamp.digicert.com
+```
+
+`SigningCertificatePath` boş bırakıldığında imzalama adımı **sessizce skip edilir**, yayın akışını bozmaz. `.pfx` dosyaları `.gitignore`'da; repoya gömülmez.
+
+> ⚠ SAC kapatılabilir (Windows Security → App & browser control → Smart App Control settings → Off) ama **bir kez kapatılırsa Windows yeniden kurulmadan tekrar açılamaz**. Kişisel makinende sorun değil; başkasının makinesinde önerme.
+
 ### Hotkey Çakışması
 
 Alt + Space, Windows'ta aktif pencerenin sistem menüsünü açmak için ayrılmış kombinasyondur. Global hook bu kullanımı bastırır, ama bazı pencereler (UAC, secure desktop) hotkey'i hiç görmez. Çakışma durumunda `MainWindowViewModel.LastError` doldurulur ve kullanıcıya farklı bir kombinasyon önerilir.
