@@ -72,6 +72,6 @@ Three-layer solution with one-way dependencies (`UI → Core ← AI`):
 - **AI-Lens.UI** — WPF app, MVVM, transparent overlay, tray icon, settings.
 - **AI-Lens.AI** — Google Gemini Vision client.
 
-## License
+## License 
 
 TBD.
