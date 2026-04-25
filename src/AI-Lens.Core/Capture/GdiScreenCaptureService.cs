@@ -64,7 +64,7 @@ public sealed class GdiScreenCaptureService : IScreenCaptureService
                 sourceY: y,
                 destinationX: 0,
                 destinationY: 0,
-                blockRegionSize: new Size(width, height),
+                blockRegionSize: new System.Drawing.Size(width, height),
                 copyPixelOperation: CopyPixelOperation.SourceCopy);
         }
 
@@ -82,10 +82,10 @@ public sealed class GdiScreenCaptureService : IScreenCaptureService
         try
         {
             var source = Imaging.CreateBitmapSourceFromHBitmap(
-                bitmapHandle: hBitmap,
-                palette: IntPtr.Zero,
-                sourceRect: Int32Rect.Empty,
-                sizeOptions: BitmapSizeOptions.FromEmptyOptions());
+                hBitmap,
+                IntPtr.Zero,
+                Int32Rect.Empty,
+                BitmapSizeOptions.FromEmptyOptions());
 
             // Freezing makes the BitmapSource immutable and cross-thread safe,
             // so we can hand it to the UI thread without marshalling.
