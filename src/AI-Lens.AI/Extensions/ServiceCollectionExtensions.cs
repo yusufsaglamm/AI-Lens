@@ -1,5 +1,5 @@
 using System;
-using AILens.AI.OpenAI;
+using AILens.AI.Gemini;
 using AILens.Core.Abstractions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -15,39 +15,42 @@ namespace AILens.AI.Extensions;
 public static class ServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers the OpenAI Vision client. Reads <see cref="OpenAiOptions"/>
-    /// from the supplied configuration section (default: <c>OpenAI</c>) and
+    /// Registers the Google Gemini Vision client. Reads <see cref="GeminiOptions"/>
+    /// from the supplied configuration section (default: <c>Gemini</c>) and
     /// configures a named <see cref="System.Net.Http.HttpClient"/> with the
-    /// correct base URL, bearer token and timeout.
+    /// correct base URL and timeout. The API key is attached per-request
+    /// (as a <c>?key=</c> query parameter) by <see cref="GeminiVisionService"/>
+    /// from the latest <see cref="IOptionsMonitor{T}"/> snapshot, so a key
+    /// rotation through the Settings window takes effect immediately.
     /// </summary>
-    public static IServiceCollection AddOpenAiVision(
+    public static IServiceCollection AddGeminiVision(
         this IServiceCollection services,
         IConfiguration configuration,
-        string sectionName = OpenAiOptions.SectionName)
+        string sectionName = GeminiOptions.SectionName)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
 
-        services.AddOptions<OpenAiOptions>()
+        services.AddOptions<GeminiOptions>()
             .Bind(configuration.GetSection(sectionName))
-            .Validate(o => !string.IsNullOrWhiteSpace(o.Model), "OpenAI:Model must be set.")
-            .Validate(o => o.BaseUrl is not null, "OpenAI:BaseUrl must be set.");
+            .Validate(o => !string.IsNullOrWhiteSpace(o.Model), "Gemini:Model must be set.")
+            .Validate(o => o.BaseUrl is not null, "Gemini:BaseUrl must be set.");
 
         services
-            .AddHttpClient(OpenAiVisionService.HttpClientName, (sp, http) =>
+            .AddHttpClient(GeminiVisionService.HttpClientName, (sp, http) =>
             {
                 // BaseAddress + Timeout are pinned at handler-creation time;
-                // Authorization is intentionally NOT baked here so a settings
-                // change to the API key takes effect without rebuilding the
-                // HttpClient handler cache. OpenAiVisionService attaches the
-                // bearer token per-request from IOptionsMonitor.CurrentValue.
-                var opt = sp.GetRequiredService<IOptions<OpenAiOptions>>().Value;
+                // the API key is intentionally NOT baked here so a settings
+                // change takes effect without rebuilding the HttpClient
+                // handler cache. GeminiVisionService attaches ?key=... per
+                // request from IOptionsMonitor.CurrentValue.
+                var opt = sp.GetRequiredService<IOptions<GeminiOptions>>().Value;
                 http.BaseAddress = opt.BaseUrl;
                 http.Timeout = opt.RequestTimeout;
                 http.DefaultRequestHeaders.UserAgent.ParseAdd("AI-Lens/0.1");
             });
 
-        services.AddSingleton<IVisionService, OpenAiVisionService>();
+        services.AddSingleton<IVisionService, GeminiVisionService>();
         return services;
     }
 }

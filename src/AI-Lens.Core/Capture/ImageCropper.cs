@@ -41,7 +41,8 @@ public static class ImageCropper
 
     /// <summary>
     /// Encodes a <see cref="BitmapSource"/> to PNG bytes — the format we hand
-    /// to the AI service. PNG is lossless and OpenAI's Vision API accepts it.
+    /// to the AI service. PNG is lossless and accepted by every vision
+    /// provider AI-Lens currently supports (Gemini, OpenAI).
     /// </summary>
     public static byte[] EncodeToPng(BitmapSource source)
     {
@@ -57,7 +58,7 @@ public static class ImageCropper
 
     /// <summary>
     /// Convenience: crop and encode in one shot. Returns PNG bytes ready
-    /// to be base64-encoded into a <c>data:image/png;base64,...</c> URL.
+    /// to be base64-encoded for inline upload to a vision API.
     /// </summary>
     public static byte[] CropAndEncodePng(BitmapSource source, ScreenRegion regionInPixels)
         => EncodeToPng(Crop(source, regionInPixels));

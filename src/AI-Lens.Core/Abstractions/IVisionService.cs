@@ -6,7 +6,7 @@ namespace AILens.Core.Abstractions;
 /// <summary>
 /// Library-agnostic contract for "send an image to a vision-capable AI and
 /// get back text". <c>AI-Lens.AI</c> hosts concrete implementations
-/// (OpenAI, Google Vision, …) which the UI's composition root binds via DI.
+/// (Google Gemini, OpenAI, …) which the UI's composition root binds via DI.
 /// </summary>
 public interface IVisionService
 {

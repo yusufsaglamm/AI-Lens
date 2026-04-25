@@ -1,0 +1,40 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    # net8.0-windows / WPF can only be compiled on Windows runners.
+    # Linux runners would silently skip the WPF target unless we set
+    # EnableWindowsTargeting=true, but XAML compile + WPF reference
+    # assemblies still need Windows for full validation.
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: dotnet restore
+        run: dotnet restore AI-Lens.sln
+
+      - name: dotnet build (Debug)
+        # No /warnaserror here — the csprojs already set
+        # TreatWarningsAsErrors=true, so analyzer/compiler warnings
+        # break the build automatically.
+        run: dotnet build AI-Lens.sln -c Debug --no-restore
+
+      - name: dotnet publish (Release, win-x64, self-contained)
+        # Verify the publish profile still produces a single-file binary
+        # so a future regression can't sneak in unnoticed. We don't
+        # upload the artefact — at ~150 MB it's not worth the cost on
+        # every PR; users build their own from a tagged release.
+        run: dotnet publish src/AI-Lens.UI/AI-Lens.UI.csproj -c Release -p:PublishProfile=win-x64
