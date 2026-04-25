@@ -19,6 +19,7 @@ namespace AILens.UI.Views;
 public partial class OverlayWindow : Window
 {
     private readonly OverlayViewModel _vm;
+    private bool _isClosing;
 
     public OverlayWindow(OverlayViewModel vm)
     {
@@ -37,13 +38,30 @@ public partial class OverlayWindow : Window
             Focus();
         };
 
+        // Track close state so OnKeyDown / OnDeactivated can no-op once the
+        // window is already on its way down. Without this guard, ESC could
+        // re-enter Cancel() during Close() teardown — every binding that
+        // touches the disposed VM throws, which used to bubble up to the WPF
+        // dispatcher and terminate the entire app.
+        Closing += (_, _) => _isClosing = true;
+
         Closed += (_, _) =>
         {
             _vm.OverlayDismissed -= OnOverlayDismissed;
         };
     }
 
-    private void OnOverlayDismissed(object? sender, EventArgs e) => Close();
+    /// <summary>
+    /// Closes only this overlay window. Despite the window being the only
+    /// visible UI element, the app keeps running because <c>App.xaml</c>
+    /// sets <c>ShutdownMode=OnExplicitShutdown</c> and the tray icon owns
+    /// the actual exit decision.
+    /// </summary>
+    private void OnOverlayDismissed(object? sender, EventArgs e)
+    {
+        if (_isClosing) return;
+        Close();
+    }
 
     // --- Mouse: rubber-band selection ----------------------------------
 
@@ -80,21 +98,27 @@ public partial class OverlayWindow : Window
         base.OnKeyDown(e);
         if (e.Key == Key.Escape)
         {
-            _vm.Cancel();
+            // Mark Handled regardless so the keystroke never bubbles to a
+            // parent or to the system. App.Current.Shutdown() is NEVER called
+            // from here — only the tray-menu "Çıkış" item ends the process.
             e.Handled = true;
+            if (_isClosing) return;
+            _vm.Cancel();
         }
     }
 
     protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseRightButtonDown(e);
-        _vm.Cancel();
         e.Handled = true;
+        if (_isClosing) return;
+        _vm.Cancel();
     }
 
     protected override void OnDeactivated(EventArgs e)
     {
         base.OnDeactivated(e);
+        if (_isClosing) return;
         // If a result is currently shown, don't auto-dismiss on deactivation —
         // the user might have alt-tabbed to copy the answer. Only close if no
         // selection has been made yet.
