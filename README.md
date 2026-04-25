@@ -28,7 +28,7 @@ AI-Lens.sln
     │     • Services  : IOverlayPresenter — VM ↔ Window decoupling
     │
     └── AI-Lens.AI     (Class Library — net8.0-windows)
-          • Vision   : Google Gemini (gemini-1.5-flash varsayılan), REST tabanlı
+          • Vision   : Google Gemini (gemini-2.5-flash varsayılan), REST tabanlı
           • Options  : GeminiOptions (ApiKey, Model, BaseUrl, MaxOutputTokens, Temperature)
           • Extensions: AddGeminiVision(IConfiguration) — DI helper
 ```
@@ -40,7 +40,7 @@ AI-Lens.sln
 - ✅ **Solution iskeleti:** `AI-Lens.sln`, üç csproj, `.gitignore`, app manifest (Per-Monitor DPI V2)
 - ✅ **Core:** Global hotkey + ekran yakalama + `BitmapSource` dönüşümü + `ScreenCaptured` event'i
 - ✅ **UI:** Şeffaf overlay penceresi, MVVM, rubber-band selection, ESC/sağ-tık ile iptal
-- ✅ **AI:** Google Gemini (`gemini-1.5-flash`) Vision client — base64 inline image + system prompt
+- ✅ **AI:** Google Gemini (`gemini-2.5-flash`) Vision client — base64 inline image + system prompt
 - ✅ **Tray icon, Settings UI, Single-instance Mutex** — Hardcodet.NotifyIcon.Wpf
 - ✅ **Self-contained, single-file win-x64 publish profile** — SDK gerektirmez
 - ✅ **Windows ile başlat (autostart) seçeneği** — Ayarlar penceresinden, HKCU run-key
@@ -143,6 +143,8 @@ Dağıtırken: tek `AI-Lens.exe` kopyala — kullanıcı çift tıkladığında 
 ### Gemini API Key
 
 Uygulama varsayılan olarak [Google AI Studio](https://aistudio.google.com/app/apikey) anahtarını ister (Gemini, ücretsiz quota mevcut). Anahtarı al, tepside sağ tık → **Ayarlar** → **Gemini API Key** alanına yapıştır → **Kaydet**. Anahtar `%APPDATA%\AI-Lens\settings.json` dosyasına yazılır; OpenAI'da olduğu gibi bir tarayıcı flow gerekmez. Geliştirici makinende `dotnet user-secrets set "Gemini:ApiKey" "..."` ile de ekleyebilirsin.
+
+> ℹ️ **Model seçimi:** Varsayılan `gemini-2.5-flash`. `gemini-1.5-*` model ailesi 2025'te emekli edildi; eski settings.json dosyasında bu model varsa Gemini API `404 model not found` döner — Ayarlar → **Model** dropdown'undan güncel bir tane (2.5-flash, 2.5-flash-lite, 2.5-pro veya 2.0-flash) seç ve **Kaydet** de.
 
 ### Windows ile Başlat
 
