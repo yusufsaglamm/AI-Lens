@@ -82,13 +82,26 @@ ESC, sağ-tık, ya da pencerenin focus kaybetmesi (`Deactivated`) → seçim ipt
 
 ## Lokal Geliştirme
 
+### Ön Hazırlık (Git kurulu değilse)
+
+> ℹ️ **Bilgisayarında Git yüklü değilse**, aşağıdaki komutu açtığın **PowerShell** veya **Komut İstemi (CMD)** penceresine yapıştırarak Git'i tek satırda kurabilirsin (Windows 10 1709+ ve 11'de `winget` hazır gelir):
+>
+> ```powershell
+> winget install --id Git.Git -e --source winget
+> ```
+>
+> Kurulum bittikten sonra **terminali kapatıp yeniden aç** — `PATH` güncellemesinin etkili olması için bu şart. Yeni terminalde `git --version` komutu sürüm numarası dönüyorsa hazırsın.
+>
+> `winget` komutu bulunamıyorsa Microsoft Store'dan **App Installer** uygulamasını güncelle (winget bunun parçası), ya da Git'i klasik şekilde [git-scm.com/download/win](https://git-scm.com/download/win) üzerinden indirip kur.
+
 ### Gereksinimler
 
 - **Windows 10 1903+** veya **Windows 11** (WPF + Windows.Graphics.Capture için)
 - **.NET 8 SDK** ([indir](https://dotnet.microsoft.com/download/dotnet/8.0))
-- **Visual Studio 2022 17.8+** ya da **Rider 2024.1+** (WPF designer için)
+- **Git** (yukarıdaki Ön Hazırlık adımı)
+- **Visual Studio 2022 17.8+** ya da **Rider 2024.1+** (yalnızca WPF designer'ı kullanmak istersen — terminalden derlemek için gerekmez)
 
-### Build & Çalıştır
+### Build & Çalıştır (geliştirme)
 
 ```powershell
 git clone https://github.com/yusufsaglamm/AI-Lens.git
@@ -99,12 +112,32 @@ dotnet build
 
 # Doğrudan UI projesini çalıştır
 dotnet run --project src/AI-Lens.UI
-
-# veya tek dosya yayını
-dotnet publish src/AI-Lens.UI -c Release -r win-x64 --self-contained false
 ```
 
 > ⚠️ Bu solution **yalnızca Windows üzerinde** derlenir; `net8.0-windows` TFM ve WPF Linux/macOS'ta desteklenmez.
+
+### Dağıtım (self-contained, single-file, win-x64)
+
+`Properties/PublishProfiles/win-x64.pubxml` ile yayınlanır. .NET çalışma zamanı bundle'a gömülür, **SDK kurulu olmayan makinelerde** de tek `.exe` çalışır.
+
+```powershell
+dotnet publish src/AI-Lens.UI/AI-Lens.UI.csproj `
+  -c Release `
+  -p:PublishProfile=win-x64
+```
+
+Çıktı: `src/AI-Lens.UI/bin/Release/net8.0-windows/win-x64/publish/AI-Lens.exe` (~150 MB, sıkıştırılmış tek dosya, ReadyToRun precompiled).
+
+| Ayar | Değer | Neden |
+|---|---|---|
+| `SelfContained` | `true` | .NET runtime bundle'a gömülür → hedef makinede SDK/runtime gerekmez |
+| `PublishSingleFile` | `true` | Tek `.exe`, yan dosya yok |
+| `IncludeNativeLibrariesForSelfExtract` | `true` | `System.Drawing.Common` vb. yerel kütüphaneler de bundle'a girer |
+| `EnableCompressionInSingleFile` | `true` | ~%30 daha küçük binary; ilk açılışta küçük decompress maliyeti |
+| `PublishReadyToRun` | `true` | Yönetilen IL'in win-x64 yerel koduna pre-JIT'i; ilk açılış hızlı |
+| `PublishTrimmed` | **`false`** | WPF/MVVM source-generator + XAML reflection trimmer'a hayatta kalmaz; aksi halde uygulama runtime'da sessizce kırılır |
+
+Dağıtırken: tek `AI-Lens.exe` kopyala — kullanıcı çift tıkladığında tray icon belirir, sağ tık → **Ayarlar** ile API key girer, bitti.
 
 ### Hotkey Çakışması
 
